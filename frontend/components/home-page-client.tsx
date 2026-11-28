@@ -14,7 +14,6 @@ import { ProductCard } from '@/components/product-card';
 import { RealResultsCarousel } from '@/components/real-results-carousel';
 import { BeforeAfterSection } from '@/components/before-after-section';
 import { WhyChooseSensein } from '@/components/why-choose-sensein';
-import { STOREFRONT_CATEGORIES } from '@/lib/categories';
 import {
   fetchProducts,
   clearLegacyProductStorage,
@@ -457,22 +456,28 @@ export function HomePageClient({
         )}
       </section>
 
-      {/* 2. PRODUCT CATEGORIES STRIP */}
-      <section className="py-5 sm:py-6 border-y border-border bg-white overflow-hidden">
+      {/* 2. CURATED SALON FORMULATION CATEGORIES */}
+      <section className="py-4 sm:py-6 border-y border-border bg-white overflow-hidden select-none">
         <div className="max-w-7xl mx-auto px-4 text-center">
           <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.3em] font-semibold text-charcoal-muted mb-3 sm:mb-4">
-            Product Categories
+            Curated Salon Categories
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-            {STOREFRONT_CATEGORIES.map((cat) => (
-              <Link
-                key={cat.name}
-                href={cat.href}
-                className="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full border border-border bg-[#FAF7F5] hover:bg-[#5A3859] hover:text-white hover:border-[#5A3859] text-charcoal text-[11px] sm:text-xs font-bold uppercase tracking-wider transition-all duration-200 shadow-2xs"
-              >
-                {cat.name}
-              </Link>
-            ))}
+          <div className="flex flex-wrap items-center justify-center sm:justify-around gap-4 sm:gap-8">
+            <span className="font-sans text-xs sm:text-lg lg:text-xl font-extrabold tracking-widest text-charcoal">
+              HAIR CARE
+            </span>
+            <span className="font-sans text-xs sm:text-lg lg:text-xl font-bold tracking-wider text-charcoal">
+              SCALP CARE
+            </span>
+            <span className="font-sans text-xs sm:text-lg lg:text-xl font-extrabold tracking-widest text-charcoal">
+              SKIN CARE
+            </span>
+            <span className="font-sans text-xs sm:text-lg lg:text-xl font-bold tracking-widest text-charcoal">
+              HAIR STYLING
+            </span>
+            <span className="font-sans text-xs sm:text-lg lg:text-xl font-extrabold tracking-wider text-charcoal">
+              SALON ESSENTIALS
+            </span>
           </div>
         </div>
       </section>
