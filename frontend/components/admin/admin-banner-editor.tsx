@@ -1057,11 +1057,12 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                     </span>
                     <div className="flex flex-wrap gap-2">
                       {[
-                        { label: 'All Formulations (/shop)', link: '/shop' },
-                        { label: 'Combo & Value Packs', link: '/shop?category=Combos' },
+                        { label: 'All Products (/shop)', link: '/shop' },
+                        { label: "Combo's Zone", link: "/shop?category=Combo's+Zone" },
                         { label: 'Bestsellers Featured', link: '/shop?collection=Bestsellers' },
-                        { label: 'Hair Wax Collection', link: '/shop?category=Hair+Styling+Wax' },
-                        { label: 'Shampoos', link: '/shop?category=Shampoo' },
+                        { label: 'Hair Styling & Treatment', link: '/shop?category=Hair+Styling+%26+Treatment' },
+                        { label: 'Shampoo', link: '/shop?category=Shampoo' },
+                        { label: 'Hair Perfume', link: '/shop?category=Hair+Perfume' },
                       ].map((preset, i) => (
                         <button
                           key={i}
@@ -1434,10 +1435,11 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {[
-                      { label: 'All Formulations (/shop)', link: '/shop' },
-                      { label: 'Value Packs & Combos', link: '/shop?category=Combos' },
+                      { label: 'All Products (/shop)', link: '/shop' },
+                      { label: "Combo's Zone", link: "/shop?category=Combo's+Zone" },
                       { label: 'Bestseller Featured', link: '/shop?collection=Bestsellers' },
-                      { label: 'Hair Masks', link: '/shop?category=Hair+Mask' },
+                      { label: 'Hair Mask & Conditioner', link: '/shop?category=Hair+Mask+%26+Conditioner' },
+                      { label: 'Travelling', link: '/shop?category=Travelling' },
                     ].map((preset, i) => (
                       <button
                         key={i}

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Mail, ArrowRight, Shield, Award, Sparkles, Heart } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
+import { STOREFRONT_CATEGORIES } from '@/lib/categories';
 
 export function Footer() {
   const [subscribed, setSubscribed] = useState(false);
@@ -97,34 +98,16 @@ export function Footer() {
           {/* Links 1 */}
           <div>
             <h5 className="text-xs uppercase tracking-widest font-semibold text-gold mb-4">
-              Rituals & Shop
+              Product Categories
             </h5>
-            <ul className="space-y-2.5 text-xs text-white/70">
-              <li>
-                <Link href="/shop?category=Mask" className="hover:text-white transition">
-                  Keratin Repair Masks
-                </Link>
-              </li>
-              <li>
-                <Link href="/shop?category=Shampoo" className="hover:text-white transition">
-                  Caviar Stem-Cell Cleansers
-                </Link>
-              </li>
-              <li>
-                <Link href="/shop?category=Serum" className="hover:text-white transition">
-                  Illuminating Plum Serums
-                </Link>
-              </li>
-              <li>
-                <Link href="/shop?category=Elixir" className="hover:text-white transition">
-                  Scalp Redensifying Elixirs
-                </Link>
-              </li>
-              <li>
-                <Link href="/shop?collection=Bestsellers" className="hover:text-white transition">
-                  Awarded Formulations
-                </Link>
-              </li>
+            <ul className="grid grid-cols-1 gap-2 text-xs text-white/70">
+              {STOREFRONT_CATEGORIES.map((cat) => (
+                <li key={cat.name}>
+                  <Link href={cat.href} className="hover:text-white transition">
+                    {cat.name}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 

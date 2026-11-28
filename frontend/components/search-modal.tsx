@@ -38,7 +38,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
 
   if (!isOpen) return null;
 
-  const popularSearches = ['Keratin Mask', 'Caviar Shampoo', 'French Plum Serum', 'Scalp Elixir', 'Hair Mist'];
+  const popularSearches = ['Shampoo', 'Hair Mask', 'Hair Serum', 'Face Wash', "Man's Grooming", 'Hair Perfume', 'Hair Wax', 'Combo'];
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 md:p-20">

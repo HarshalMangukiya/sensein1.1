@@ -63,6 +63,18 @@ export interface ProductItem {
 }
 
 
+const CANONICAL_CATEGORIES = [
+  'Shampoo',
+  'Hair Mask & Conditioner',
+  'Hair Serum',
+  'Face Wash',
+  "Man's Grooming",
+  'Hair Styling & Treatment',
+  'Hair Perfume',
+  'Travelling',
+  "Combo's Zone",
+] as const;
+
 @Injectable()
 export class ProductsService implements OnModuleInit {
   private readonly logger = new Logger(ProductsService.name);
@@ -70,6 +82,78 @@ export class ProductsService implements OnModuleInit {
   constructor(
     @InjectModel(Product.name) private readonly productModel: Model<ProductDocument>,
   ) { }
+
+  private mapLegacyCategory(category?: string, slug?: string, name?: string): string | null {
+    const raw = (category || '').trim();
+    const lower = raw.toLowerCase();
+    const hint = `${slug || ''} ${name || ''}`.toLowerCase();
+
+    if (!raw) return null;
+    if (lower === 'shampoo' || lower === 'shampoos') return 'Shampoo';
+    if (lower === 'hair mask' || lower === 'mask' || lower === 'conditioner' || lower === 'hair mask & conditioner') {
+      return 'Hair Mask & Conditioner';
+    }
+    if (lower === 'hair & body oil' || lower === 'oil' || lower === 'serum' || lower === 'elixir' || lower === 'hair serum') {
+      return 'Hair Serum';
+    }
+    if (lower === 'facewash' || lower === 'face wash') return 'Face Wash';
+    if (lower === "man's grooming" || lower === "men's grooming") return "Man's Grooming";
+    if (
+      lower === 'hair styling wax' ||
+      lower === 'hair styling' ||
+      lower === 'wax' ||
+      lower === 'powder' ||
+      lower === 'cream' ||
+      lower === 'hair styling & treatment'
+    ) {
+      return 'Hair Styling & Treatment';
+    }
+    if (lower === 'hair care') {
+      return hint.includes('perfume') ? 'Hair Perfume' : 'Hair Styling & Treatment';
+    }
+    if (lower === 'perfume' || lower === 'hair perfume') return 'Hair Perfume';
+    if (lower === 'travelling kit' || lower === 'travelling' || lower === 'travel' || lower === 'travel kit') {
+      return 'Travelling';
+    }
+    if (lower === 'combos' || lower === 'combo' || lower === "combo's zone" || lower === 'combos zone') {
+      return "Combo's Zone";
+    }
+    return null;
+  }
+
+  private async migrateLegacyCategories() {
+    try {
+      const metaCol = this.productModel.db.collection('catalog_metadata');
+      const migratedFlag = await metaCol.findOne({ key: 'categories_migrated_v2' });
+      if (migratedFlag) return;
+
+      const allProducts = await this.productModel.find({}, { _id: 1, category: 1, slug: 1, name: 1 }).lean();
+      let updatedCount = 0;
+
+      for (const prod of allProducts || []) {
+        const nextCategory = this.mapLegacyCategory((prod as any).category, (prod as any).slug, (prod as any).name);
+        if (nextCategory && nextCategory !== (prod as any).category) {
+          await this.productModel.updateOne(
+            { _id: (prod as any)._id },
+            { $set: { category: nextCategory } },
+          );
+          updatedCount++;
+        }
+      }
+
+      await metaCol.updateOne(
+        { key: 'categories_migrated_v2' },
+        { $set: { key: 'categories_migrated_v2', migratedAt: new Date(), updatedCount } },
+        { upsert: true },
+      );
+
+      if (updatedCount > 0) {
+        this.logger.log(`Migrated ${updatedCount} existing products to updated SENSEIN product categories.`);
+      }
+    } catch (err: any) {
+      this.logger.warn(`Category migration skipped: ${err.message}`);
+    }
+  }
 
   async onModuleInit() {
     try {
@@ -88,6 +172,7 @@ export class ProductsService implements OnModuleInit {
             { upsert: true },
           );
         }
+        await this.migrateLegacyCategories();
         this.logger.log(
           `MongoDB Atlas product catalog ready (${existingCount} active products). Seed skipped to preserve admin state.`,
         );
@@ -107,6 +192,7 @@ export class ProductsService implements OnModuleInit {
         { $set: { key: 'catalog_seeded', seededAt: new Date() } },
         { upsert: true },
       );
+      await this.migrateLegacyCategories();
       const count = await this.productModel.countDocuments();
       this.logger.log(`Initial catalog seeded into MongoDB Atlas (${count} active products).`);
     } catch (err: any) {
@@ -135,7 +221,7 @@ export class ProductsService implements OnModuleInit {
       slug: 'hair-wax',
       subtitle: 'Non sticky formula, Shape, style, and shine with lasting hold!',
       description: 'A premium salon-grade styling wax crafted to shape, style, and define your look with radiant shine and lasting hold. Featuring an ultra-clean, non-sticky formula that allows effortless control and restyling throughout the day for short, medium, and long hair.',
-      category: 'Hair Styling Wax',
+      category: 'Hair Styling & Treatment',
       curatedCollection: 'Bestsellers',
       price: 249,
       mrp: 249,
@@ -430,7 +516,7 @@ export class ProductsService implements OnModuleInit {
       slug: 'argan-keratin-smoothing-hair-mask',
       subtitle: 'Deep hydration, detangling and shine enhancement',
       description: 'A deeply restorative salon-grade hair mask formulated with pure Moroccan Argan Oil, Hydrolyzed Keratin, Hydrolyzed Wheat Protein, and Arginine. Delivers deep hydration, detangling, and radiant shine enhancement while reducing frizz and conditioning hair for a softer, smoother feel.',
-      category: 'Hair Mask',
+      category: 'Hair Mask & Conditioner',
       curatedCollection: 'Bestsellers',
       price: 1275,
       mrp: 1275,
@@ -569,7 +655,7 @@ export class ProductsService implements OnModuleInit {
       slug: 'argan-oil-for-hair-body',
       subtitle: 'Multi-purpose cosmetic oil infused with Argan, Jojoba & Macadamia Oils for radiant hair shine and soft, moisturized skin.',
       description: 'SENSEIN Professional Argan Oil for Hair & Body is a multi-purpose cosmetic oil formulated to add lustrous shine, smooth frizz and flyaways, and leave hair feeling softer and more manageable. On the body, it delivers a deeply moisturizing, non-greasy feel to replenish clean skin.',
-      category: 'Hair & Body Oil',
+      category: 'Hair Serum',
       curatedCollection: 'Bestsellers',
       price: 2400,
       mrp: 2400,
@@ -714,7 +800,7 @@ export class ProductsService implements OnModuleInit {
       slug: 'charcoal-clay-facewash',
       subtitle: 'Deep Cleansing. Fresh-Looking Skin. Oil Balancing & Unclogging Pores.',
       description: 'Keep your skincare routine simple with SENSEIN Charcoal + Clay Facewash for Men. Featuring activated carbon and kaolin clay, this cleansing formula is designed to help remove excess oil and everyday impurities while leaving your skin feeling clean and refreshed. Its oil-balancing and cleansing properties make it suitable for a daily grooming routine. Whether you\'re starting your day or washing away the day\'s buildup, SENSEIN Charcoal + Clay Facewash helps you maintain a fresh, clean-looking appearance.',
-      category: 'Facewash',
+      category: 'Face Wash',
       curatedCollection: 'Bestsellers',
       price: 249,
       mrp: 249,
@@ -1013,7 +1099,7 @@ export class ProductsService implements OnModuleInit {
       slug: 'color-pro-hair-mask',
       subtitle: 'Colour Care. Hydration. Smoothness.',
       description: 'Give your colour-treated hair extra care with SENSEIN Professional Color Pro Hair Mask. Its conditioning formula contains Jojoba Seed Oil, Arginine, Hydrolyzed Wheat Protein and Argan Oil to help maintain soft, manageable and vibrant-looking hair. Designed for hair-care routines involving coloured hair and heat styling, this hair mask helps improve the appearance of dryness, supports smoothness and provides conditioning care. For best results, use after washing your hair and follow the directions printed on the product packaging.',
-      category: 'Hair Mask',
+      category: 'Hair Mask & Conditioner',
       curatedCollection: 'Bestsellers',
       price: 648,
       mrp: 648,
@@ -1311,7 +1397,7 @@ export class ProductsService implements OnModuleInit {
       slug: 'damage-hair-repair-mask',
       subtitle: 'Deep Conditioning. Frizz Control. Enhanced Elasticity.',
       description: 'Give your hair extra care with SENSEIN Professional Damage Hair Repair Mask. Specially designed for hair that needs conditioning and moisture support, this hair mask helps make hair feel softer, silkier and shinier. Its formula contains Argan Oil, Arginine and Hydrolyzed Keratin, which help improve the appearance and feel of dry, frizzy and damaged hair. It is also designed to support moisture restoration and improve hair manageability, including for coloured hair. Make it a part of your regular hair-care routine for smoother-looking, softer-feeling hair.',
-      category: 'Hair Mask',
+      category: 'Hair Mask & Conditioner',
       curatedCollection: 'Bestsellers',
       price: 1275,
       mrp: 1275,
@@ -1462,7 +1548,7 @@ export class ProductsService implements OnModuleInit {
       slug: '5-in-1-total-face-cleanup-facewash',
       subtitle: 'Cleansing. Exfoliation. Hydration. Brighter Looking Skin. Oil Control.',
       description: 'Refresh your daily skincare routine with SENSEIN 5 IN 1 Total Face Cleanup Facewash. This multi-benefit facial cleanser combines cleansing and exfoliation with hydration-focused ingredients to help leave your skin feeling clean, smooth and refreshed. Its formula contains Hyaluronic Acid, which helps attract and retain moisture, and Walnut Powder, which helps exfoliate dead skin cells. Regular use as directed can help improve the appearance of skin texture and leave the complexion looking brighter and more radiant. Suitable for both men and women, it is a convenient addition to your everyday skincare routine.',
-      category: 'Facewash',
+      category: 'Face Wash',
       curatedCollection: 'Bestsellers',
       price: 249,
       mrp: 249,
@@ -1617,7 +1703,7 @@ export class ProductsService implements OnModuleInit {
       name: 'Volumizing Hair Style Powder',
       subtitle: 'Instant Volume • Matte Finish • Styling Hold',
       brand: 'SENSEIN Professional',
-      category: 'Hair Styling',
+      category: 'Hair Styling & Treatment',
       curatedCollection: 'Best Sellers',
       price: 699,
       mrp: 899,
@@ -1782,7 +1868,7 @@ export class ProductsService implements OnModuleInit {
       name: 'Hair Smoothing + Perfume Spray',
       subtitle: 'Smooth Hair • Shine More • Smell Amazing',
       brand: 'SENSEIN Professional',
-      category: 'Hair Care',
+      category: 'Hair Perfume',
       curatedCollection: 'Best Sellers',
       price: 975,
       mrp: 1299,
@@ -1953,7 +2039,7 @@ export class ProductsService implements OnModuleInit {
       name: 'Leave-In Cream with Hair Moisturiser',
       subtitle: 'Hydration • Enhanced Shine • Improved Elasticity • Frizz Control',
       brand: 'SENSEIN Professional',
-      category: 'Hair Care',
+      category: 'Hair Styling & Treatment',
       curatedCollection: 'Best Sellers',
       price: 575,
       mrp: 799,
@@ -2121,7 +2207,7 @@ export class ProductsService implements OnModuleInit {
       name: 'Hair & Face Care Combo Pack – 3 × 50 ml',
       subtitle: 'Complete Grooming Routine • Shampoo + Leave-In Cream + Facewash',
       brand: 'SENSEIN Professional',
-      category: 'Combos',
+      category: "Combo's Zone",
       curatedCollection: 'Best Sellers',
       price: 549,
       mrp: 849,
@@ -2294,22 +2380,32 @@ export class ProductsService implements OnModuleInit {
     const andConditions: any[] = [];
     const query: any = {};
 
-    if (filters?.category && filters.category.toLowerCase() !== 'all') {
+    if (filters?.category && !/^all(\s+products|\s+formulations)?$/i.test(filters.category.trim())) {
       const cat = filters.category.trim();
-      if (/^combos?$/i.test(cat) || /travelling/i.test(cat) || /kit/i.test(cat)) {
-        andConditions.push({ $or: [{ category: /combo/i }, { category: /kit/i }, { productType: 'combo' }] });
-      } else if (/mask/i.test(cat)) {
-        query.category = /mask/i;
-      } else if (/wax/i.test(cat)) {
-        query.category = /wax/i;
-      } else if (/oil/i.test(cat)) {
-        query.category = /oil/i;
-      } else if (/shampoo/i.test(cat)) {
+      const lowerCat = cat.toLowerCase();
+      if (lowerCat === "combo's zone" || lowerCat === 'combos zone' || /^combos?$/i.test(cat)) {
+        andConditions.push({
+          $or: [
+            { category: /combo/i },
+            { $and: [{ productType: 'combo' }, { category: { $not: /travell?ing|travel/i } }] },
+          ],
+        });
+      } else if (lowerCat === 'travelling' || /travell?ing|travel/i.test(cat)) {
+        query.category = /travell?ing|travel/i;
+      } else if (lowerCat === 'hair mask & conditioner' || /mask|conditioner/i.test(cat)) {
+        query.category = /mask|conditioner/i;
+      } else if (lowerCat === 'hair serum' || /serum/i.test(cat) || /^oil$/i.test(cat) || /hair\s*&\s*body\s*oil/i.test(cat) || /elixir/i.test(cat)) {
+        query.category = /serum|hair\s*&\s*body\s*oil|^oil$|elixir/i;
+      } else if (lowerCat === 'face wash' || /face\s*wash|facewash/i.test(cat)) {
+        query.category = /face\s*wash|facewash/i;
+      } else if (lowerCat === "man's grooming" || /m[ae]n'?s\s*grooming/i.test(cat)) {
+        query.category = /m[ae]n'?s\s*grooming/i;
+      } else if (lowerCat === 'hair styling & treatment' || /styling|treatment|\bwax\b|\bpowder\b|\bcream\b/i.test(cat)) {
+        query.category = /styling|treatment|\bwax\b|\bpowder\b|\bcream\b|^hair\s*care$/i;
+      } else if (lowerCat === 'hair perfume' || /perfume/i.test(cat)) {
+        query.category = /perfume/i;
+      } else if (lowerCat === 'shampoo' || /shampoo/i.test(cat)) {
         query.category = /shampoo/i;
-      } else if (/facewash/i.test(cat) || /face/i.test(cat)) {
-        query.category = /facewash|face/i;
-      } else if (/serum/i.test(cat)) {
-        query.category = /serum/i;
       } else {
         query.category = new RegExp(cat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       }
@@ -2530,11 +2626,16 @@ export class ProductsService implements OnModuleInit {
   }
 
   async getCategories(): Promise<Array<{ name: string; count: number; slug: string }>> {
-    const dbProducts = await this.productModel.find({}, { category: 1 }).lean();
+    const dbProducts = await this.productModel.find({}, { category: 1, slug: 1, name: 1 }).lean();
     const categoriesMap = new Map<string, number>();
+    CANONICAL_CATEGORIES.forEach((cat) => categoriesMap.set(cat, 0));
+
     (dbProducts || []).forEach((p: any) => {
-      if (p.category) {
-        categoriesMap.set(p.category, (categoriesMap.get(p.category) || 0) + 1);
+      const mapped =
+        this.mapLegacyCategory(p.category, p.slug, p.name) ||
+        (p.category ? String(p.category).trim() : '');
+      if (mapped) {
+        categoriesMap.set(mapped, (categoriesMap.get(mapped) || 0) + 1);
       }
     });
 
@@ -2543,7 +2644,7 @@ export class ProductsService implements OnModuleInit {
       ...Array.from(categoriesMap.entries()).map(([name, count]) => ({
         name,
         count,
-        slug: name.toLowerCase(),
+        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
       })),
     ];
   }
@@ -2568,9 +2669,10 @@ export class ProductsService implements OnModuleInit {
         ? Math.max(0, Number(cleanDto.stock))
         : 50;
 
+    const isComboCat = /^(combo'?s?\s*zone|combos?)$/i.test((cleanDto.category || '').trim());
     const payload = {
       curatedCollection: 'Bestsellers',
-      productType: cleanDto.productType || (cleanDto.category === 'Combos' ? 'combo' : 'single'),
+      productType: cleanDto.productType || (isComboCat ? 'combo' : 'single'),
       inStock: cleanDto.inStock !== false,
       rating: cleanDto.rating !== undefined ? Number(cleanDto.rating) : 5.0,
       reviewCount: cleanDto.reviewCount !== undefined ? Number(cleanDto.reviewCount) : 1,

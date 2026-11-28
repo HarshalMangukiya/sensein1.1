@@ -6,6 +6,7 @@ import { Search, ShoppingCart, User as UserIcon, X, ChevronRight, Sparkles, Pack
 import { useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
 import { BrandLogo } from '@/components/brand-logo';
+import { STOREFRONT_CATEGORIES } from '@/lib/categories';
 
 interface HeaderProps {
   onOpenSearch?: () => void;
@@ -194,21 +195,10 @@ export function Header({ onOpenSearch }: HeaderProps) {
 
                 {/* Categories List */}
                 <div className="space-y-0.5 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
-                  {[
-                    { name: 'Shampoo', value: 'Shampoo' },
-                    { name: 'Mask', value: 'Mask' },
-                    { name: 'Serum', value: 'Serum' },
-                    { name: 'Perfume', value: 'Perfume' },
-                    { name: 'Cream', value: 'Cream' },
-                    { name: 'Facewash', value: 'Facewash' },
-                    { name: 'Wax', value: 'Wax' },
-                    { name: 'Travelling Kit', value: 'Travelling Kit' },
-                    { name: 'Oil', value: 'Oil' },
-                    { name: 'Powder', value: 'Powder' },
-                  ].map((cat) => (
+                  {STOREFRONT_CATEGORIES.map((cat) => (
                     <Link
                       key={cat.name}
-                      href={`/shop?category=${encodeURIComponent(cat.value)}`}
+                      href={cat.href}
                       onClick={() => setIsMobileMenuOpen(false)}
                       className="flex items-center justify-between py-1.5 px-1.5 rounded-md hover:bg-neutral-50 transition-colors group"
                     >

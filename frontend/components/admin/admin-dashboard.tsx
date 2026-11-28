@@ -64,6 +64,7 @@ import {
   trackDelhiveryAwbApi,
   fetchCouponsApi,
 } from '@/lib/api';
+import { PRODUCT_CATEGORIES, isComboCategory, matchesCategory } from '@/lib/categories';
 
 const normalizeOrder = (ord: any) => {
   const customerName =
@@ -196,6 +197,7 @@ export function AdminDashboard() {
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [productSearch, setProductSearch] = useState('');
+  const [productCategoryFilter, setProductCategoryFilter] = useState<string>('All');
   const [productFormatFilter, setProductFormatFilter] = useState<'all' | 'single' | 'combo'>('all');
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
   const [isAddProductTypeMenuOpen, setIsAddProductTypeMenuOpen] = useState(false);
@@ -609,7 +611,7 @@ export function AdminDashboard() {
 
   const isComboProduct = (p: any) =>
     p.productType === 'combo' ||
-    p.category === 'Combos' ||
+    isComboCategory(p.category) ||
     (Array.isArray(p.comboItems) && p.comboItems.length > 0) ||
     (p.name || '').toLowerCase().includes('combo');
 
@@ -621,6 +623,9 @@ export function AdminDashboard() {
       (p.name || '').toLowerCase().includes(productSearch.toLowerCase()) ||
       (p.category || '').toLowerCase().includes(productSearch.toLowerCase());
     if (!matchesSearch) return false;
+    if (productCategoryFilter !== 'All' && !matchesCategory(p.category, p.productType, productCategoryFilter)) {
+      return false;
+    }
     if (productFormatFilter === 'combo') return isComboProduct(p);
     if (productFormatFilter === 'single') return !isComboProduct(p);
     return true;
@@ -1391,7 +1396,7 @@ export function AdminDashboard() {
                               </span>
                             </div>
                             <p className="text-[11px] text-charcoal-muted mt-0.5 leading-snug">
-                              Individual clinical formulation: Shampoo, Hair Wax, Hair Mask, Hair & Body Oil, Facewash
+                              Shampoo, Hair Mask & Conditioner, Hair Serum, Face Wash, Man&apos;s Grooming, Hair Styling & Treatment, Hair Perfume, Travelling
                             </p>
                           </div>
                         </button>
@@ -1418,7 +1423,7 @@ export function AdminDashboard() {
                               </span>
                             </div>
                             <p className="text-[11px] text-charcoal-muted mt-0.5 leading-snug">
-                              Bundled routine kit, travel pack (3-in-1 sets) with bundled item inventory and value savings
+                              Combo&apos;s Zone & Travelling kits with bundled item inventory and value savings
                             </p>
                           </div>
                         </button>
@@ -1446,16 +1451,32 @@ export function AdminDashboard() {
               )}
 
               {/* Product Search & Format Filter Tabs */}
-              <div className="p-4 bg-white border border-border rounded-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
-                <div className="relative w-full sm:w-80">
-                  <Search className="w-4 h-4 text-charcoal-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="Search formulations by name or category..."
-                    className="w-full pl-9 pr-4 py-2 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
-                  />
+              <div className="p-4 bg-white border border-border rounded-xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 shadow-xs">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+                  <div className="relative w-full sm:w-72">
+                    <Search className="w-4 h-4 text-charcoal-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Search formulations by name or category..."
+                      className="w-full pl-9 pr-4 py-2 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
+                    />
+                  </div>
+
+                  <select
+                    value={productCategoryFilter}
+                    onChange={(e) => setProductCategoryFilter(e.target.value)}
+                    aria-label="Filter by product category"
+                    className="px-3 py-2 bg-[#FAF7F5] border border-border focus:border-plum rounded-lg text-xs font-semibold text-charcoal focus:outline-none"
+                  >
+                    <option value="All">All Products</option>
+                    {PRODUCT_CATEGORIES.map((categoryName) => (
+                      <option key={categoryName} value={categoryName}>
+                        {categoryName}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Single vs Combo Filter Chips */}

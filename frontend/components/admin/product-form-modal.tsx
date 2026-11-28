@@ -31,6 +31,7 @@ import {
   Boxes,
 } from 'lucide-react';
 import { uploadProductImageToCloudinary, createProductApi, updateProductApi } from '@/lib/api';
+import { PRODUCT_CATEGORIES, isComboCategory, normalizeCategoryName } from '@/lib/categories';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -140,7 +141,7 @@ const DEFAULT_WAX_TEMPLATE = {
   productType: 'single',
   name: 'Hair Wax',
   slug: 'hair-wax',
-  category: 'Hair Styling Wax',
+  category: 'Hair Styling & Treatment',
   curatedCollection: 'Bestsellers',
   price: 249,
   mrp: 249,
@@ -214,7 +215,7 @@ const DEFAULT_MASK_TEMPLATE = {
   productType: 'single',
   name: 'Argan + Keratin Smoothing Hair Mask',
   slug: 'argan-keratin-smoothing-hair-mask',
-  category: 'Hair Mask',
+  category: 'Hair Mask & Conditioner',
   curatedCollection: 'Bestsellers',
   price: 1275,
   mrp: 1275,
@@ -316,7 +317,7 @@ const DEFAULT_OIL_TEMPLATE = {
   productType: 'single',
   name: 'Argan Oil for Hair & Body',
   slug: 'argan-oil-for-hair-body',
-  category: 'Hair & Body Oil',
+  category: 'Hair Serum',
   curatedCollection: 'Bestsellers',
   price: 2400,
   mrp: 2400,
@@ -402,81 +403,76 @@ const DEFAULT_OIL_TEMPLATE = {
 
 const DEFAULT_FACEWASH_TEMPLATE = {
   productType: 'single',
-  name: 'Charcoal + Clay Facewash',
-  slug: 'charcoal-clay-facewash',
-  category: 'Facewash',
+  name: '5 IN 1 Total Face Cleanup Facewash',
+  slug: '5-in-1-total-face-cleanup-facewash',
+  category: 'Face Wash',
   curatedCollection: 'Bestsellers',
   price: 249,
   mrp: 249,
   stock: 150,
   netVolume: '100 ml (3.38 fl. oz.)',
   inStock: true,
-  subtitle: 'Deep cleansing facial cleanser with activated carbon and kaolin clay',
+  subtitle: 'Cleansing. Exfoliation. Hydration. Brighter Looking Skin. Oil Control.',
   description:
-    'A high-performance facial cleanser formulated with Activated Carbon and Kaolin Clay to draw out deep-seated impurities, balance surface oils, and thoroughly cleanse pores without overdrying the skin.',
-  overview: 'Deep cleansing facial cleanser formulated with activated carbon and kaolin clay to remove impurities and balance surface oils.',
-  badges: ['Official SENSEIN®', 'Deep Cleansing', 'Oil Balancing', 'Activated Charcoal'],
+    'Refresh your daily skincare routine with SENSEIN 5 IN 1 Total Face Cleanup Facewash. This multi-benefit facial cleanser combines cleansing and exfoliation with hydration-focused ingredients including Hyaluronic Acid and Walnut Powder to leave skin feeling clean, smooth and refreshed.',
+  overview:
+    'Multi-benefit 5-in-1 facial cleanup cleanser formulated with Hyaluronic Acid, Walnut Powder, Glycerin, and Trehalose for gentle cleansing, micro-exfoliation, and continuous hydration.',
+  badges: ['Official SENSEIN®', '5 IN 1 Total', 'Hyaluronic & Walnut', 'Men & Women'],
   images: [
-    'https://res.cloudinary.com/dqddawu42/image/upload/v1792514002/sensein/products/sensein-charcoal-clay-facewash-packshot.jpg',
-    'https://res.cloudinary.com/dqddawu42/image/upload/v1792514005/sensein/products/sensein-charcoal-clay-facewash-texture.jpg',
+    'https://res.cloudinary.com/dqddawu42/image/upload/v1792517601/sensein/products/sensein-5in1-facewash-hero.jpg',
+    'https://res.cloudinary.com/dqddawu42/image/upload/v1792517627/sensein/products/sensein-5in1-facewash-texture.jpg',
   ],
   howToUse: [
-    { step: 1, title: 'Wet Face', instruction: 'Splash face thoroughly with clean lukewarm water.' },
-    { step: 2, title: 'Dispense Cleanser', instruction: 'Squeeze an appropriate coin-sized amount of Charcoal + Clay Facewash onto palms.' },
-    { step: 3, title: 'Circular Massage', instruction: 'Gently massage over face and neck in circular motions for 60 seconds, avoiding direct eye contact.' },
-    { step: 4, title: 'Rinse Clean', instruction: 'Rinse thoroughly with clean water until completely clarified.' },
-    { step: 5, title: 'Pat Dry', instruction: 'Pat dry with a soft clean towel and follow with moisturizer or SPF.' },
+    { step: 1, title: 'Dispense Cleanser', instruction: 'Take a sufficient amount of SENSEIN 5 IN 1 Total Face Cleanup Facewash.' },
+    { step: 2, title: 'Lather with Water', instruction: 'Apply to the face and lather gently with clean water.' },
+    { step: 3, title: 'Gentle Massage', instruction: 'Massage gently without scrubbing aggressively, especially around sensitive areas.' },
+    { step: 4, title: 'Rinse Thoroughly', instruction: 'Rinse thoroughly with clean water and pat dry.' },
   ],
-  usageAdvice: 'Use morning and evening as the first step of your grooming routine. Follow with hydration.',
+  usageAdvice: 'Use morning and evening as the first step of your skincare routine. Avoid contact with eyes.',
   productDetails: {
     brand: 'SENSEIN',
-    range: "SENSEIN Men's & Unisex Skincare",
-    productName: 'Charcoal + Clay Facewash',
-    productType: 'Facewash',
+    range: '5 IN 1 Total',
+    productName: '5 IN 1 Total Face Cleanup Facewash',
+    productType: 'Face Wash / Facial Cleanser',
     netQuantity: '100 ml (3.38 fl. oz.) when packed',
-    skinSuitability: 'All skin types; especially oily, combination and acne-prone skin',
-    exfoliationMechanism: 'Activated carbon micro-adsorption and gentle kaolin smoothing',
-    keyIngredients: 'Activated Carbon, Kaolin Clay, Glycerin and Hydrolyzed Silk',
-    keyFeatures: 'Deep Cleansing, Oil Balancing, Unclogging Pores',
-    countryOfOrigin: 'PRC, as stated on the packaging',
+    skinSuitability: 'Men & Women (All Skin Types)',
+    keyIngredients: 'Hyaluronic Acid, Walnut Powder, Glycerin and Trehalose',
+    keyFeatures: 'Cleansing, Exfoliation, Hydration, Brighter Looking Skin, Oil Control',
+    countryOfOrigin: 'PRC, as printed on the packaging',
     importedAndMarketedBy: 'Olive Enterprise, Surat, Gujarat, India',
     manufacturedBy: 'Guangzhou Forte Cosmetics Company Limited, Guangzhou, China.',
   },
   benefits: [
-    'Deep Cleansing: Draws out pollution, dead cells, and embedded impurities.',
-    'Oil Balancing: Clarifies excess surface sebum while preserving natural moisture.',
-    'Activated Carbon: Natural adsorption agent for visibly detoxified skin.',
-    'Kaolin Clay Care: Refines pore texture and imparts a clean matte look.',
-    'Invigorating Freshness: Leaves skin feeling refreshed, smooth, and energized.',
+    'Cleansing: Helps remove everyday dirt and impurities.',
+    'Exfoliation: Walnut Powder helps exfoliate dead skin cells.',
+    'Hydration: Hyaluronic Acid helps maintain skin moisture.',
+    'Oil Control: Helps balance oil and reduces excess shine.',
+    'For Men & Women: Suitable for all skin types.',
   ],
   ingredients: {
     keyActives: [
-      { name: 'Activated Carbon', role: 'Draws out dirt, oil, and micro-pollutants from deep within pores' },
-      { name: 'Kaolin Clay', role: 'Mineral-rich clay that absorbs excess sebum and refines skin texture' },
-      { name: 'Glycerin', role: 'Humectant that binds moisture to the epidermis preventing tightness' },
-      { name: 'Hydrolyzed Silk', role: 'Conditions skin leaving a velvety smooth protective touch' },
+      { name: 'Hyaluronic Acid', role: 'Attracts and retains moisture for plump, hydrated skin' },
+      { name: 'Walnut Powder', role: 'Natural gentle micro-exfoliant that clears away dead skin cells' },
+      { name: 'Glycerin', role: 'Keeps skin fresh, moisturized, and barrier-protected' },
+      { name: 'Trehalose', role: 'Cellular moisture retention preventing post-wash dehydration' },
     ],
     fullList:
-      'Aqua, Palmitic Acid, Stearic Acid, Myristic Acid, Oleic Acid, Potassium Hydroxide, Glycerin, PEG-150, Sodium Methyl Cocoyl Taurate, Disodium EDTA, Fragrance, BHT, Kaolin, Activated Carbon, Hydrolyzed Silk, Phenoxyethanol.',
+      'Aqua, Cocamidopropyl Betaine, Decyl Glucoside, Glycerin, Acrylates/C10-30 Alkyl Acrylate Crosspolymer, Sodium Hydroxide, Sodium Chloride, PEG-40 Hydrogenated Castor Oil, Cellulose, Polyquaternium-10, Phenoxyethanol, Fragrance, Walnut Powder, Hyaluronic Acid, EDTA, Trehalose.',
   },
   faqs: [
     {
-      question: 'What skin types is this facewash suitable for?',
-      answer: 'It is engineered for all skin types, especially oily, combination, or pollution-exposed skin seeking deep purification.',
+      question: 'Who can use SENSEIN 5 IN 1 Facewash?',
+      answer: 'The product is labelled for both men and women and is suitable for all skin types.',
     },
     {
-      question: 'Will this facewash leave the skin feeling dry or tight?',
-      answer: 'No. The formulation pairs deep-cleansing charcoal and kaolin with hydrating glycerin and hydrolyzed silk to maintain moisture balance.',
-    },
-    {
-      question: 'How frequently should I use it?',
-      answer: 'We recommend using it twice daily: once in the morning and once before bed.',
+      question: 'Does it help with hydration?',
+      answer: 'Hyaluronic Acid, Glycerin and Trehalose are used to support skin hydration.',
     },
   ],
   additionalInfo: {
     shelfLife: '36 Months from Manufacturing Date',
     storage: 'Store in a cool, dry place away from direct sunlight.',
-    caution: 'For external use only. Avoid contact with eyes. In case of eye contact, rinse immediately with clean water.',
+    caution: 'For external use only. Avoid contact with eyes.',
   },
 };
 
@@ -484,7 +480,7 @@ const DEFAULT_COMBO_TEMPLATE = {
   productType: 'combo',
   name: 'Hair & Face Care Combo Pack – 3 × 50 ml',
   slug: 'hair-face-care-combo-pack',
-  category: 'Combos',
+  category: "Combo's Zone",
   curatedCollection: 'Bestsellers',
   price: 549,
   mrp: 849,
@@ -576,14 +572,153 @@ const DEFAULT_COMBO_TEMPLATE = {
   },
 };
 
+const DEFAULT_MANS_GROOMING_TEMPLATE = {
+  productType: 'single',
+  name: "Men's Deep Cleansing Grooming Wash",
+  slug: 'mens-deep-cleansing-grooming-wash',
+  category: "Man's Grooming",
+  curatedCollection: 'Bestsellers',
+  price: 249,
+  mrp: 249,
+  stock: 150,
+  netVolume: '100 ml (3.38 fl. oz.)',
+  inStock: true,
+  subtitle: "Deep Cleansing. Fresh-Looking Skin. Oil Balancing & Daily Men's Grooming.",
+  description:
+    "Keep your skincare routine simple with SENSEIN Charcoal + Clay Facewash for Men. Featuring activated carbon and kaolin clay, this cleansing formula removes excess oil and everyday impurities while leaving skin clean and refreshed.",
+  overview: 'Deep cleansing men\'s facial cleanser formulated with activated carbon and kaolin clay to remove impurities and balance surface oils.',
+  badges: ['Official SENSEIN®', 'Deep Cleansing', 'Oil Balancing', 'Activated Charcoal'],
+  images: [
+    'https://res.cloudinary.com/dqddawu42/image/upload/v1792514002/sensein/products/sensein-charcoal-clay-facewash-packshot.jpg',
+    'https://res.cloudinary.com/dqddawu42/image/upload/v1792514005/sensein/products/sensein-charcoal-clay-facewash-texture.jpg',
+  ],
+  howToUse: [
+    { step: 1, title: 'Wet Face', instruction: 'Wet your face with clean lukewarm water.' },
+    { step: 2, title: 'Dispense Cleanser', instruction: 'Take an appropriate amount of Charcoal + Clay Facewash into palms.' },
+    { step: 3, title: 'Gently Massage', instruction: 'Massage gently in circular motions for 60 seconds, avoiding the eye area.' },
+    { step: 4, title: 'Rinse & Pat Dry', instruction: 'Rinse thoroughly with clean water and pat dry.' },
+  ],
+  usageAdvice: "Follow the usage instructions on the label. Suitable for men's daily grooming routine.",
+  productDetails: {
+    brand: 'SENSEIN',
+    range: "Men's Skincare",
+    productName: 'Charcoal + Clay Facewash for Men',
+    productType: "Man's Grooming",
+    netQuantity: '100 ml (3.38 fl. oz.)',
+    keyIngredients: 'Activated Carbon, Kaolin Clay, Glycerin and Hydrolyzed Silk',
+    countryOfOrigin: 'PRC, as stated on the packaging',
+    importedAndMarketedBy: 'Olive Enterprise, Surat, Gujarat, India',
+    manufacturedBy: 'Guangzhou Forte Cosmetics Company Limited, Guangzhou, China.',
+  },
+  benefits: [
+    'Deep Cleansing: Draws out dirt, oil, and everyday pollution buildup.',
+    'Oil Balancing: Cleanses away excess surface sebum without over-drying.',
+    'Daily Grooming: Designed for an effortless daily men\'s grooming routine.',
+  ],
+  ingredients: {
+    keyActives: [
+      { name: 'Activated Carbon', role: 'Draws out dirt, oil, and micro-pollutants from pores' },
+      { name: 'Kaolin Clay', role: 'Absorbs excess oil and refines skin texture' },
+      { name: 'Glycerin', role: 'Keeps skin hydrated and comfortable' },
+    ],
+    fullList:
+      'Aqua, Palmitic Acid, Stearic Acid, Myristic Acid, Oleic Acid, Potassium Hydroxide, Glycerin, PEG-150, Sodium Methyl Cocoyl Taurate, Disodium EDTA, Fragrance, BHT, Kaolin, Activated Carbon, Hydrolyzed Silk, Phenoxyethanol.',
+  },
+  faqs: [
+    {
+      question: 'Can I use this daily?',
+      answer: 'Yes, it is formulated for daily morning and evening grooming.',
+    },
+  ],
+  additionalInfo: {
+    shelfLife: '36 Months from Manufacturing Date',
+    storage: 'Store in a cool, dry place away from direct sunlight.',
+    caution: 'For external use only. Avoid contact with eyes.',
+  },
+};
+
+const DEFAULT_HAIR_PERFUME_TEMPLATE = {
+  productType: 'single',
+  name: 'Hair Smoothing + Perfume Spray',
+  slug: 'hair-smoothing-perfume-spray',
+  category: 'Hair Perfume',
+  curatedCollection: 'Bestsellers',
+  price: 975,
+  mrp: 1299,
+  stock: 120,
+  netVolume: '100 ml (3.38 fl. oz.)',
+  inStock: true,
+  subtitle: 'Smooth Hair • Shine More • Smell Amazing',
+  description:
+    'Experience smoother-looking, shinier and beautifully fragranced hair with SENSEIN Professional Hair Smoothing + Perfume Spray. Designed for both men and women to support softness, shine, manageability, and an all-day luxury scent.',
+  overview:
+    'Dual-benefit leave-in hair smoothing and fragrance spray offering instant gloss, frizz control, and captivating long-lasting scent.',
+  badges: ['Official SENSEIN®', 'Signature Scent', 'Salon Shine', '100ml'],
+  images: [
+    'https://res.cloudinary.com/dqddawu42/image/upload/v1792519318/sensein/products/sensein-hair-smoothing-perfume-spray-hero.jpg',
+    'https://res.cloudinary.com/dqddawu42/image/upload/v1792519319/sensein/products/sensein-hair-smoothing-perfume-spray-handheld.jpg',
+  ],
+  howToUse: [
+    { step: 1, title: 'Towel Dry Hair', instruction: 'After shampooing, gently dry hair until no longer dripping wet.' },
+    { step: 2, title: 'Mist Evenly', instruction: 'Hold the spray nozzle a few inches away and apply evenly through hair lengths and ends.' },
+    { step: 3, title: 'Style & Refresh', instruction: 'Allow formula to absorb and style as desired, or mist on dry hair anytime to refresh scent.' },
+  ],
+  usageAdvice: 'Use on damp hair after washing or lightly on dry hair anytime to tame flyaways and refresh fragrance.',
+  productDetails: {
+    brand: 'SENSEIN Professional',
+    productName: 'Hair Smoothing + Perfume Spray',
+    productType: 'Hair Smoothing & Fragrance Spray',
+    netQuantity: '100 ml (3.38 fl. oz.)',
+    keyIngredients: 'Hydrolyzed Silk, D-Panthenol, Propanediol, Amodimethicone',
+    countryOfOrigin: 'PRC, as printed on the packaging',
+  },
+  benefits: [
+    'Leaves hair wonderfully fragranced with a long-lasting luxury scent',
+    'Enhances luminous shine and tames unruly flyaways',
+    'Supports hair moisture and effortless detangling',
+    'Suitable for daily use on both damp and dry hair',
+  ],
+  ingredients: {
+    keyActives: [
+      { name: 'Hydrolyzed Silk', role: 'Strengthens strands and adds silky luster' },
+      { name: 'D-Panthenol', role: 'Deeply moisturizes and improves softness' },
+    ],
+    fullList:
+      'Aqua, Cetearyl Alcohol, Steartrimonium Chloride, Propanediol, Polyquaternium-10, Dimethicone, Isopropyl Palmitate, Amodimethicone, Hydrolyzed Silk, Phenoxyethanol, Fragrance, D-Panthenol.',
+  },
+  faqs: [
+    {
+      question: 'Can I spray this on dry hair?',
+      answer: 'Yes! You can apply it on towel-dried hair after washing or mist lightly onto dry hair for instant shine and fragrance.',
+    },
+  ],
+  additionalInfo: {
+    shelfLife: '36 Months from Manufacturing Date',
+    storage: 'Store in a cool, dry place away from heat and direct sunlight.',
+    hairType: 'All Hair Types',
+    caution: 'For external use only. Avoid spraying directly into eyes.',
+  },
+};
+
+const DEFAULT_TRAVELLING_TEMPLATE = {
+  ...DEFAULT_COMBO_TEMPLATE,
+  productType: 'combo',
+  name: 'Travel Grooming Essentials Kit – 3 × 50 ml',
+  slug: 'travel-grooming-essentials-kit',
+  category: 'Travelling',
+  badges: ['Travel Friendly', 'Carry-On Approved', '3-in-1 Kit', 'Leak Proof'],
+};
+
 const CATEGORY_TEMPLATES: Record<string, any> = {
   'Shampoo': DEFAULT_SHAMPOO_TEMPLATE,
-  'Hair Styling Wax': DEFAULT_WAX_TEMPLATE,
-  'Wax': DEFAULT_WAX_TEMPLATE,
-  'Hair Mask': DEFAULT_MASK_TEMPLATE,
-  'Hair & Body Oil': DEFAULT_OIL_TEMPLATE,
-  'Facewash': DEFAULT_FACEWASH_TEMPLATE,
-  'Combos': DEFAULT_COMBO_TEMPLATE,
+  'Hair Mask & Conditioner': DEFAULT_MASK_TEMPLATE,
+  'Hair Serum': DEFAULT_OIL_TEMPLATE,
+  'Face Wash': DEFAULT_FACEWASH_TEMPLATE,
+  "Man's Grooming": DEFAULT_MANS_GROOMING_TEMPLATE,
+  'Hair Styling & Treatment': DEFAULT_WAX_TEMPLATE,
+  'Hair Perfume': DEFAULT_HAIR_PERFUME_TEMPLATE,
+  'Travelling': DEFAULT_TRAVELLING_TEMPLATE,
+  "Combo's Zone": DEFAULT_COMBO_TEMPLATE,
 };
 
 export function ProductFormModal({
@@ -644,13 +779,26 @@ export function ProductFormModal({
     if (initialProduct) {
       const isCombo =
         initialProduct.productType === 'combo' ||
-        initialProduct.category === 'Combos' ||
+        isComboCategory(initialProduct.category) ||
         (Array.isArray(initialProduct.comboItems) && initialProduct.comboItems.length > 0) ||
         (initialProduct.name || '').toLowerCase().includes('combo');
+
+      const normalizedInitialCategory = initialProduct.category
+        ? normalizeCategoryName(initialProduct.category)
+        : isCombo
+          ? "Combo's Zone"
+          : 'Shampoo';
+      const resolvedCategory =
+        normalizedInitialCategory === 'All'
+          ? isCombo
+            ? "Combo's Zone"
+            : 'Shampoo'
+          : normalizedInitialCategory;
 
       setProductType(isCombo ? 'combo' : 'single');
       setFormData({
         ...initialProduct,
+        category: resolvedCategory,
         productType: isCombo ? 'combo' : 'single',
         images: initialProduct.images || [],
         comboItems: initialProduct.comboItems || (isCombo ? DEFAULT_COMBO_TEMPLATE.comboItems : []),
@@ -703,7 +851,16 @@ export function ProductFormModal({
       setFormData((prev: any) => ({
         ...prev,
         productType: type,
-        category: type === 'combo' ? 'Combos' : (prev.category === 'Combos' ? 'Shampoo' : prev.category),
+        category:
+          type === 'combo'
+            ? prev.category === 'Travelling' || isComboCategory(prev.category)
+              ? isComboCategory(prev.category)
+                ? "Combo's Zone"
+                : prev.category
+              : "Combo's Zone"
+            : isComboCategory(prev.category)
+              ? 'Shampoo'
+              : prev.category,
       }));
     }
   };
@@ -712,12 +869,13 @@ export function ProductFormModal({
   const loadCategoryTemplate = (categoryName: string) => {
     const template = CATEGORY_TEMPLATES[categoryName] || DEFAULT_SHAMPOO_TEMPLATE;
     const currentImages = formData.images && formData.images.length > 0 ? formData.images : template.images;
+    const isComboTemplate = isComboCategory(categoryName) || template.productType === 'combo';
     setFormData({
       ...template,
       images: currentImages,
-      productType: categoryName === 'Combos' ? 'combo' : 'single',
+      productType: isComboTemplate ? 'combo' : 'single',
     });
-    setProductType(categoryName === 'Combos' ? 'combo' : 'single');
+    setProductType(isComboTemplate ? 'combo' : 'single');
   };
 
   // Auto-generate slug when name changes if not explicitly custom
@@ -1069,7 +1227,7 @@ export function ProductFormModal({
       const payload = {
         ...formData,
         productType,
-        category: productType === 'combo' ? (formData.category || 'Combos') : formData.category,
+        category: formData.category || (productType === 'combo' ? "Combo's Zone" : 'Shampoo'),
         curatedCollection: formData.curatedCollection || 'Bestsellers',
         price,
         mrp,
@@ -1135,61 +1293,33 @@ export function ProductFormModal({
           </div>
 
           {/* Quick Preset Buttons */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => loadCategoryTemplate('Shampoo')}
-              className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-plum/5 text-plum border border-plum/30 rounded shadow-2xs transition-all flex items-center gap-1"
-              title="Pre-fill with full Argan + Keratin Shampoo formulation structure"
-            >
-              <Sparkles className="w-3 h-3 text-gold" />
-              <span>Shampoo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loadCategoryTemplate('Hair Styling Wax')}
-              className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-charcoal/5 text-charcoal border border-border rounded shadow-2xs transition-all flex items-center gap-1"
-              title="Pre-fill with Hair Wax styling structure"
-            >
-              <Award className="w-3 h-3 text-plum" />
-              <span>Hair Wax</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loadCategoryTemplate('Hair Mask')}
-              className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-plum/5 text-plum border border-plum/30 rounded shadow-2xs transition-all flex items-center gap-1"
-              title="Pre-fill with full Argan + Keratin Smoothing Hair Mask structure"
-            >
-              <Sparkles className="w-3 h-3 text-gold" />
-              <span>Hair Mask</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loadCategoryTemplate('Hair & Body Oil')}
-              className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-plum/5 text-plum border border-plum/30 rounded shadow-2xs transition-all flex items-center gap-1"
-              title="Pre-fill with full Argan Oil for Hair & Body structure"
-            >
-              <Sparkles className="w-3 h-3 text-gold" />
-              <span>Hair & Body Oil</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loadCategoryTemplate('Facewash')}
-              className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded shadow-2xs transition-all flex items-center gap-1"
-              title="Pre-fill with Charcoal + Clay Facewash structure"
-            >
-              <Sparkles className="w-3 h-3 text-emerald-600" />
-              <span>Facewash</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loadCategoryTemplate('Combos')}
-              className="px-2.5 py-1 text-[11px] font-semibold bg-plum hover:bg-plum-hover text-white rounded shadow-2xs transition-all flex items-center gap-1"
-              title="Pre-fill with 3-in-1 Grooming Combo Pack structure"
-            >
-              <Gift className="w-3 h-3 text-gold" />
-              <span>3-in-1 Combo Pack</span>
-            </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {PRODUCT_CATEGORIES.map((categoryName) => {
+              const isSelected = formData.category === categoryName;
+              const isComboBtn = isComboCategory(categoryName);
+              return (
+                <button
+                  key={categoryName}
+                  type="button"
+                  onClick={() => loadCategoryTemplate(categoryName)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded shadow-2xs transition-all flex items-center gap-1 border ${
+                    isComboBtn
+                      ? 'bg-plum hover:bg-plum-hover text-white border-plum'
+                      : isSelected
+                        ? 'bg-plum/10 text-plum border-plum/50'
+                        : 'bg-white hover:bg-plum/5 text-charcoal border-border'
+                  }`}
+                  title={`Pre-fill with ${categoryName} formulation structure`}
+                >
+                  {isComboBtn ? (
+                    <Gift className="w-3 h-3 text-gold" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-gold" />
+                  )}
+                  <span>{categoryName}</span>
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={onClose}
@@ -1352,32 +1482,32 @@ export function ProductFormModal({
                   <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
                     Product Category *
                   </label>
-                  {productType === 'combo' ? (
-                    <input
-                      type="text"
-                      value={formData.category || 'Combos'}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal font-bold focus:outline-none"
-                      placeholder="Combos, Grooming Kits, Routine Sets"
-                    />
-                  ) : (
-                    <select
-                      value={formData.category}
-                      onChange={(e) => {
-                        const cat = e.target.value;
-                        setFormData((prev: any) => ({ ...prev, category: cat }));
-                      }}
-                      className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal font-bold focus:outline-none"
-                    >
-                      <option value="Shampoo">Shampoo (Cleanser)</option>
-                      <option value="Hair Styling Wax">Hair Styling Wax</option>
-                      <option value="Hair Mask">Hair Mask (Restorative)</option>
-                      <option value="Hair & Body Oil">Hair & Body Oil</option>
-                      <option value="Facewash">Facewash (Skincare)</option>
-                      <option value="Hair Serum">Hair Serum / Treatment</option>
-                      <option value="Conditioner">Conditioner</option>
-                    </select>
-                  )}
+                  <select
+                    value={formData.category || (productType === 'combo' ? "Combo's Zone" : 'Shampoo')}
+                    onChange={(e) => {
+                      const cat = e.target.value;
+                      const isComboCat = isComboCategory(cat);
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        category: cat,
+                        productType: isComboCat ? 'combo' : prev.productType,
+                      }));
+                      if (isComboCat && productType !== 'combo') {
+                        setProductType('combo');
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal font-bold focus:outline-none"
+                  >
+                    {PRODUCT_CATEGORIES.map((categoryName) => (
+                      <option key={categoryName} value={categoryName}>
+                        {categoryName}
+                      </option>
+                    ))}
+                    {formData.category &&
+                      !PRODUCT_CATEGORIES.includes(formData.category as any) && (
+                        <option value={formData.category}>{formData.category}</option>
+                      )}
+                  </select>
                   {/* Category Template Prompt */}
                   {CATEGORY_TEMPLATES[formData.category] && (
                     <button

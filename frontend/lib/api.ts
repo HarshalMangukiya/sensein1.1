@@ -1,3 +1,5 @@
+import { isComboCategory, matchesCategory as matchesCanonicalCategory } from './categories';
+
 export interface ProductItem {
   id: string;
   name: string;
@@ -1138,20 +1140,7 @@ export function broadcastProductsSync(detail?: any): void {
 }
 
 function matchesCategory(itemCategory: string = '', productType?: string, target: string = ''): boolean {
-  if (!target || target === 'All' || target.toLowerCase() === 'all') return true;
-  const t = target.toLowerCase().trim();
-  const c = itemCategory.toLowerCase().trim();
-  const pType = (productType || '').toLowerCase().trim();
-
-  if (t === 'combos' || t === 'combo' || t.includes('kit') || t.includes('routine')) {
-    return pType === 'combo' || c.includes('combo') || c.includes('kit') || c.includes('routine');
-  }
-  if (t.includes('mask')) return c.includes('mask');
-  if (t.includes('wax') || t.includes('styling')) return c.includes('wax') || c.includes('powder');
-  if (t.includes('oil')) return c.includes('oil');
-  if (t.includes('facewash') || t.includes('skincare') || t.includes('face')) return c.includes('face') || c.includes('clean');
-  if (t.includes('shampoo') || t.includes('cleanser')) return c.includes('shampoo') || c.includes('cleans');
-  return c.includes(t) || t.includes(c);
+  return matchesCanonicalCategory(itemCategory, productType, target);
 }
 
 function matchesCollection(itemCol: string = '', target: string = ''): boolean {
@@ -1270,7 +1259,7 @@ export async function fetchCategories(): Promise<Array<{ name: string; count: nu
   });
 
   return [
-    { name: 'All Formulations', count: products.length, slug: 'all' },
+    { name: 'All Products', count: products.length, slug: 'all' },
     ...Array.from(map.entries()).map(([name, count]) => ({
       name,
       count,
@@ -2121,7 +2110,7 @@ export async function createProductApi(productData: any): Promise<any> {
     inStock: true,
     stock: rest.stock !== undefined ? Number(rest.stock) : 50,
     curatedCollection: rest.curatedCollection || 'Bestsellers',
-    productType: rest.productType || (rest.category === 'Combos' ? 'combo' : 'single'),
+    productType: rest.productType || (isComboCategory(rest.category) ? 'combo' : 'single'),
     comboItems: rest.comboItems || [],
     badges:
       rest.badges && rest.badges.length > 0

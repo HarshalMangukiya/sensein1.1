@@ -20,17 +20,18 @@ import {
   PRODUCTS_SYNC_TS_KEY,
   PRODUCTS_SYNC_CHANNEL,
 } from '@/lib/api';
+import { STOREFRONT_CATEGORIES, normalizeCategoryName } from '@/lib/categories';
 
 function ShopContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
   // Filter states from URL query or local state
-  const initialCategory = searchParams.get('category') || 'All';
-  const initialCollection = searchParams.get('collection') || 'All';
+  const urlCategory = normalizeCategoryName(searchParams.get('category') || 'All');
+  const urlCollection = searchParams.get('collection') || 'All';
 
-  const [selectedCategory, setSelectedCategory] = useState(initialCategory);
-  const [selectedCollection, setSelectedCollection] = useState(initialCollection);
+  const [selectedCategory, setSelectedCategory] = useState(urlCategory);
+  const [selectedCollection, setSelectedCollection] = useState(urlCollection);
   const [priceRange, setPriceRange] = useState<string>('all');
   const [minRating, setMinRating] = useState<number | null>(null);
   const [sortOption, setSortOption] = useState<string>('featured');
@@ -49,15 +50,27 @@ function ShopContent() {
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  const categories = [
-    { label: 'All Formulations', value: 'All' },
-    { label: 'Shampoos & Cleansers', value: 'Shampoo' },
-    { label: 'Hair Masks & Treatments', value: 'Hair Mask' },
-    { label: 'Hair Styling Wax', value: 'Hair Styling Wax' },
-    { label: 'Hair & Body Oils', value: 'Hair & Body Oil' },
-    { label: 'Facewash & Skincare', value: 'Facewash' },
-    { label: 'Value Combos & Routine Kits', value: 'Combos' },
-  ];
+  const categories = STOREFRONT_CATEGORIES.map((cat) => ({
+    label: cat.name,
+    value: cat.value,
+  }));
+
+  useEffect(() => {
+    setSelectedCategory(urlCategory);
+    setSelectedCollection(urlCollection);
+  }, [urlCategory, urlCollection]);
+
+  const handleSelectCategory = (categoryValue: string) => {
+    setSelectedCategory(categoryValue);
+    const params = new URLSearchParams(searchParams.toString());
+    if (!categoryValue || categoryValue === 'All') {
+      params.delete('category');
+    } else {
+      params.set('category', categoryValue);
+    }
+    const qs = params.toString();
+    router.replace(qs ? `/shop?${qs}` : '/shop', { scroll: false });
+  };
 
   const collections = [
     { label: 'All Collections', value: 'All' },
@@ -160,7 +173,10 @@ function ShopContent() {
       {/* Header & Breadcrumb */}
       <div className="mb-8">
         <div className="text-xs text-charcoal-muted uppercase tracking-widest mb-2">
-          Home / Catalog / <span className="text-plum font-semibold">{selectedCategory}</span>
+          Home / Catalog /{' '}
+          <span className="text-plum font-semibold">
+            {selectedCategory === 'All' ? 'All Products' : selectedCategory}
+          </span>
         </div>
         <h1 className="font-sans text-3xl sm:text-4xl font-bold text-charcoal tracking-tight">
           Formulation Archives
@@ -255,7 +271,7 @@ function ShopContent() {
                 {categories.map((cat) => (
                   <button
                     key={cat.value}
-                    onClick={() => setSelectedCategory(cat.value)}
+                    onClick={() => handleSelectCategory(cat.value)}
                     className={`w-full text-left py-1 px-2 rounded transition flex items-center justify-between ${selectedCategory === cat.value
                       ? 'bg-plum text-white font-semibold'
                       : 'text-charcoal hover:text-plum hover:bg-alabaster'
@@ -436,7 +452,7 @@ function ShopContent() {
                   {categories.map((cat) => (
                     <button
                       key={cat.value}
-                      onClick={() => setSelectedCategory(cat.value)}
+                      onClick={() => handleSelectCategory(cat.value)}
                       className={`w-full text-left py-1.5 px-2 rounded ${selectedCategory === cat.value ? 'bg-plum text-white font-semibold' : 'text-charcoal'
                         }`}
                     >

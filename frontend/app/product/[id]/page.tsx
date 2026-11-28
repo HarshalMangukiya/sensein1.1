@@ -25,6 +25,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { fetchProduct, checkPincodeServiceability } from '@/lib/api';
+import { isComboCategory } from '@/lib/categories';
 import { useCartStore } from '@/store/cart-store';
 import { useFlyToCart } from '@/components/fly-to-cart';
 
@@ -218,7 +219,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
           <ChevronRight className="w-3 h-3" />
           <Link href="/shop" className="hover:text-plum">Formulations</Link>
           <ChevronRight className="w-3 h-3" />
-          <Link href={`/shop?category=${product.category}`} className="hover:text-plum">{product.category}</Link>
+          <Link href={`/shop?category=${encodeURIComponent(product.category)}`} className="hover:text-plum">{product.category}</Link>
           <ChevronRight className="w-3 h-3" />
           <span className="text-plum font-semibold truncate max-w-[200px] sm:max-w-xs">{product.name}</span>
         </div>
@@ -470,7 +471,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
             </div>
 
             {/* Combo Kit Contents Breakdown (If Combo Product) */}
-            {(product.productType === 'combo' || product.category === 'Combos' || (product.comboItems && product.comboItems.length > 0)) && (
+            {(product.productType === 'combo' || isComboCategory(product.category) || (product.comboItems && product.comboItems.length > 0)) && (
               <div className="p-4 sm:p-5 bg-[#FAF7F5] border border-plum/25 rounded-md space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2">
