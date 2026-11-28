@@ -519,10 +519,10 @@ export function HomePageClient({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-4 sm:mb-8 pb-3 sm:pb-4 border-b border-border">
           <div>
             <span className="text-[10px] uppercase tracking-[0.25em] font-semibold text-plum block">
-              Curated Formulations
+              CURATED FOR YOUR BEAUTY
             </span>
             <h2 className="font-sans text-2xl sm:text-4xl font-bold text-charcoal mt-1 tracking-tight">
-              Bestselling Salon Rituals
+              Explore Our Collection
             </h2>
           </div>
           <Link

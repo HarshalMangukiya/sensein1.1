@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { Star, Heart, Plus, Minus, Check, ShoppingBag } from 'lucide-react';
 import { useCartStore } from '@/store/cart-store';
 import { useFlyToCart } from '@/components/fly-to-cart';
+import { getProductTagBadge } from '@/lib/product-tags';
 
 export interface ProductCardProps {
   product: {
@@ -68,6 +69,7 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
   const discountPercent =
     product.discountPercentage ||
     Math.round(((product.mrp - product.price) / product.mrp) * 100);
+  const tagBadge = getProductTagBadge(product.curatedCollection);
 
   if (layout === 'list') {
     return (
@@ -85,19 +87,24 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
           ) : (
             <div className="w-full h-full flex items-center justify-center text-charcoal-muted">SENSEIN</div>
           )}
-          {/* Top Left Badges */}
-          <div className="absolute top-2 left-2 flex flex-col gap-1 items-start z-10 pointer-events-none">
-            {discountPercent > 0 && (
-              <span className="bg-plum text-white text-[9px] font-bold px-1.5 py-0.5 tracking-wider uppercase rounded-[2px] shadow-xs whitespace-nowrap">
+          {/* Top Left Discount Badge */}
+          {discountPercent > 0 && (
+            <div className="absolute top-2 left-2 z-10 pointer-events-none">
+              <span className="bg-plum text-white text-[9px] font-bold px-1.5 py-0.5 tracking-wider uppercase rounded-[2px] shadow-xs whitespace-nowrap block">
                 -{discountPercent}% OFF
               </span>
-            )}
-            {product.curatedCollection === 'Bestsellers' && (
-              <span className="bg-charcoal text-white text-[8px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded-[2px] shadow-xs whitespace-nowrap">
-                BESTSELLER
+            </div>
+          )}
+          {/* Top Right Tag Badge */}
+          {tagBadge && (
+            <div className="absolute top-2 right-2 z-10 pointer-events-none">
+              <span
+                className={`text-[8px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full shadow-xs whitespace-nowrap block ${tagBadge.badgeClassName}`}
+              >
+                {tagBadge.label}
               </span>
-            )}
-          </div>
+            </div>
+          )}
         </Link>
 
         <div className="flex-1 flex flex-col justify-between w-full">
@@ -200,19 +207,25 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
           className="object-contain w-full h-full transform group-hover:scale-105 transition-transform duration-500 ease-out"
         />
 
-        {/* Top Left Badges */}
-        <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 flex items-center gap-1 z-10 pointer-events-none">
-          {discountPercent > 0 && (
-            <span className="bg-plum text-white text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-1.5 sm:px-2 py-0.5 rounded-[2px] shadow-xs whitespace-nowrap">
+        {/* Top Left Discount Badge */}
+        {discountPercent > 0 && (
+          <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 pointer-events-none">
+            <span className="bg-plum text-white text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-1.5 sm:px-2 py-0.5 rounded-[2px] shadow-xs whitespace-nowrap block">
               -{discountPercent}% OFF
             </span>
-          )}
-          {product.curatedCollection === 'Bestsellers' && (
-            <span className="bg-charcoal text-white text-[8px] sm:text-[9px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded-[2px] shadow-xs whitespace-nowrap">
-              BESTSELLER
+          </div>
+        )}
+
+        {/* Top Right Tag Badge */}
+        {tagBadge && (
+          <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 pointer-events-none">
+            <span
+              className={`text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full shadow-xs whitespace-nowrap block ${tagBadge.badgeClassName}`}
+            >
+              {tagBadge.label}
             </span>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Net Volume Tag overlay bottom right */}
         {product.netVolume && (

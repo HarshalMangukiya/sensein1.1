@@ -18,15 +18,15 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 async function getHeroBannerServer(): Promise<HeroBannerConfig> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    timeoutId = setTimeout(() => controller.abort(), 2500);
 
     const res = await fetch(`${API_BASE_URL}/content/banner`, {
-      next: { revalidate: 30, tags: ['hero-banner'] },
+      cache: 'no-store',
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
 
     if (res.ok) {
       const data = await res.json();
@@ -73,20 +73,22 @@ async function getHeroBannerServer(): Promise<HeroBannerConfig> {
     }
   } catch (err) {
     // Timeout or serverless cold start fallback
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
   return DEFAULT_HERO_BANNER;
 }
 
 async function getFeaturedProductsServer(): Promise<any[]> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    timeoutId = setTimeout(() => controller.abort(), 5000);
 
     const res = await fetch(`${API_BASE_URL}/products?sort=featured`, {
       cache: 'no-store',
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
 
     if (res.ok) {
       const data = await res.json();
@@ -94,20 +96,22 @@ async function getFeaturedProductsServer(): Promise<any[]> {
     }
   } catch (err) {
     // Fallback
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
   return [];
 }
 
 async function getPrivilegeBannerServer(): Promise<PrivilegeBannerConfig> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    timeoutId = setTimeout(() => controller.abort(), 2500);
 
     const res = await fetch(`${API_BASE_URL}/content/privilege-banner`, {
-      next: { revalidate: 30, tags: ['privilege-banner'] },
+      cache: 'no-store',
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
 
     if (res.ok) {
       const data = await res.json();
@@ -126,6 +130,8 @@ async function getPrivilegeBannerServer(): Promise<PrivilegeBannerConfig> {
     }
   } catch (err) {
     // Timeout fallback
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
   return DEFAULT_PRIVILEGE_BANNER;
 }

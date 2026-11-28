@@ -2109,7 +2109,7 @@ export async function createProductApi(productData: any): Promise<any> {
     reviewCount: 1,
     inStock: true,
     stock: rest.stock !== undefined ? Number(rest.stock) : 50,
-    curatedCollection: rest.curatedCollection || 'Bestsellers',
+    curatedCollection: rest.curatedCollection !== undefined ? rest.curatedCollection : 'NEW ARRIVAL',
     productType: rest.productType || (isComboCategory(rest.category) ? 'combo' : 'single'),
     comboItems: rest.comboItems || [],
     badges:

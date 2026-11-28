@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   Star,
   ShieldCheck,
-  RotateCcw,
+  Lock,
   Sparkles,
   Heart,
   Truck,
@@ -270,25 +270,25 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
               <div className="text-center p-3 bg-white border border-border rounded-sm shadow-2xs hover:border-plum/40 transition-colors">
                 <ShieldCheck className="w-5 h-5 text-gold mx-auto mb-1" />
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-charcoal">
-                  100% Authentic
+                  100% AUTHENTIC
                 </span>
-                <span className="text-[9px] text-charcoal-muted">Direct Lab Formulation</span>
+                <span className="text-[9px] text-charcoal-muted">Genuine Beauty Products</span>
               </div>
 
               <div className="text-center p-3 bg-white border border-border rounded-sm shadow-2xs hover:border-plum/40 transition-colors">
-                <RotateCcw className="w-5 h-5 text-gold mx-auto mb-1" />
+                <Lock className="w-5 h-5 text-gold mx-auto mb-1" />
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-charcoal">
-                  30 Days Return
+                  SECURE CHECKOUT
                 </span>
-                <span className="text-[9px] text-charcoal-muted">Complimentary Pickups</span>
+                <span className="text-[9px] text-charcoal-muted">Safe &amp; Secure Payments</span>
               </div>
 
               <div className="text-center p-3 bg-white border border-border rounded-sm shadow-2xs hover:border-plum/40 transition-colors">
                 <Sparkles className="w-5 h-5 text-gold mx-auto mb-1" />
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-charcoal">
-                  Cruelty Free
+                  QUALITY ASSURED
                 </span>
-                <span className="text-[9px] text-charcoal-muted">Clean Laboratory Standard</span>
+                <span className="text-[9px] text-charcoal-muted">Premium Formulations</span>
               </div>
             </div>
           </div>
@@ -298,7 +298,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[11px] uppercase tracking-[0.2em] font-bold text-plum">
-                  {product.category} • {product.curatedCollection}
+                  {product.category}{product.curatedCollection ? ` • ${product.curatedCollection}` : ''}
                 </span>
                 <span className="text-emerald text-xs font-medium bg-emerald-light/60 px-2.5 py-0.5 rounded-full">
                   ● In Stock • Ready to Dispatch

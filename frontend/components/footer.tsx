@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Mail, ArrowRight, Shield, Award, Sparkles, Heart } from 'lucide-react';
+import { Mail, Phone, ArrowRight, Shield, Award, Sparkles, Heart } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { STOREFRONT_CATEGORIES } from '@/lib/categories';
 
@@ -88,10 +88,26 @@ export function Footer() {
               Pioneering cellular trichology and high-luxury cosmetic rituals. Engineered in Parisian laboratories, crafted for discerning connoisseurs worldwide.
             </p>
             <div className="pt-2">
-              <span className="text-[11px] uppercase tracking-widest text-gold font-medium block mb-1">
+              <span className="text-[11px] uppercase tracking-widest text-gold font-medium block mb-1.5">
                 Concierge Assistance
               </span>
-              <p className="text-xs text-white/80">+91 98110 22334 • mrdwarkesh@gmail.com</p>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-x-3 sm:gap-y-1 text-xs text-white/85">
+                <a
+                  href="tel:18008910710"
+                  className="inline-flex items-center gap-1.5 hover:text-white transition whitespace-nowrap"
+                >
+                  <Phone className="w-3.5 h-3.5 text-gold flex-shrink-0" />
+                  <span>1800 891 0710</span>
+                </a>
+                <span className="hidden sm:inline text-white/40" aria-hidden="true">•</span>
+                <a
+                  href="mailto:senseinindia2024@gmail.com"
+                  className="inline-flex items-center gap-1.5 hover:text-white transition"
+                >
+                  <Mail className="w-3.5 h-3.5 text-gold flex-shrink-0" />
+                  <span>senseinindia2024@gmail.com</span>
+                </a>
+              </div>
             </div>
           </div>
 

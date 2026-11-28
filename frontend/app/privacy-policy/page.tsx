@@ -123,8 +123,8 @@ export default function PrivacyPolicyPage() {
             <div className="bg-[#FAF7F5] p-5 rounded-xl space-y-2 text-xs sm:text-sm text-neutral-700">
               <p className="font-semibold text-neutral-900">SENSEIN PROFESSIONAL Grievance Cell</p>
               <p className="flex items-center gap-2"><MapPin className="w-3.5 h-3.5 text-[#5A3859]" /> Olive Enterprises / Sitaram Cosmetics, Surat, Gujarat, India</p>
-              <p className="flex items-center gap-2"><Mail className="w-3.5 h-3.5 text-[#5A3859]" /> concierge@sensein.in</p>
-              <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-[#5A3859]" /> +91 98110 22334 (Mon – Sat, 10:00 AM – 7:00 PM IST)</p>
+              <p className="flex items-center gap-2"><Mail className="w-3.5 h-3.5 text-[#5A3859]" /> senseinindia2024@gmail.com</p>
+              <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-[#5A3859]" /> 1800 891 0710 (Mon – Sat, 10:00 AM – 7:00 PM IST)</p>
             </div>
           </section>
 

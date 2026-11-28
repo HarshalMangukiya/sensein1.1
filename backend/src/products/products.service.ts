@@ -2415,7 +2415,10 @@ export class ProductsService implements OnModuleInit {
       if (/bestseller/i.test(col)) {
         query.curatedCollection = /best\s*sellers?/i;
       } else {
-        query.curatedCollection = new RegExp(col.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        query.curatedCollection = new RegExp(
+          `^${col.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+          'i',
+        );
       }
     }
     if (filters?.minPrice !== undefined && !isNaN(filters.minPrice)) {
@@ -2671,7 +2674,7 @@ export class ProductsService implements OnModuleInit {
 
     const isComboCat = /^(combo'?s?\s*zone|combos?)$/i.test((cleanDto.category || '').trim());
     const payload = {
-      curatedCollection: 'Bestsellers',
+      curatedCollection: 'NEW ARRIVAL',
       productType: cleanDto.productType || (isComboCat ? 'combo' : 'single'),
       inStock: cleanDto.inStock !== false,
       rating: cleanDto.rating !== undefined ? Number(cleanDto.rating) : 5.0,

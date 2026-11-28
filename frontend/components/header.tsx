@@ -237,7 +237,7 @@ export function Header({ onOpenSearch }: HeaderProps) {
 
               {/* EMAIL SUPPORT */}
               <a
-                href="mailto:mrdwarkesh@gmail.com?subject=SENSEIN%20Concierge%20Support%20Inquiry"
+                href="mailto:senseinindia2024@gmail.com?subject=SENSEIN%20Concierge%20Support%20Inquiry"
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#5A3859] hover:bg-[#6D436C] text-white rounded-xl shadow-xs transition-all font-bold text-xs uppercase tracking-wider"
               >

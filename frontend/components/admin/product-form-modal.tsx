@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { uploadProductImageToCloudinary, createProductApi, updateProductApi } from '@/lib/api';
 import { PRODUCT_CATEGORIES, isComboCategory, normalizeCategoryName } from '@/lib/categories';
+import { PRODUCT_TAGS, getProductTagBadge, normalizeProductTag } from '@/lib/product-tags';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -48,7 +49,7 @@ const DEFAULT_SHAMPOO_TEMPLATE = {
   name: 'Argan + Keratin Smoothing Shampoo',
   slug: 'argan-keratin-smoothing-shampoo',
   category: 'Shampoo',
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 1975,
   mrp: 2499,
   stock: 50,
@@ -142,7 +143,7 @@ const DEFAULT_WAX_TEMPLATE = {
   name: 'Hair Wax',
   slug: 'hair-wax',
   category: 'Hair Styling & Treatment',
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 249,
   mrp: 249,
   stock: 120,
@@ -216,7 +217,7 @@ const DEFAULT_MASK_TEMPLATE = {
   name: 'Argan + Keratin Smoothing Hair Mask',
   slug: 'argan-keratin-smoothing-hair-mask',
   category: 'Hair Mask & Conditioner',
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 1275,
   mrp: 1275,
   stock: 65,
@@ -318,7 +319,7 @@ const DEFAULT_OIL_TEMPLATE = {
   name: 'Argan Oil for Hair & Body',
   slug: 'argan-oil-for-hair-body',
   category: 'Hair Serum',
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 2400,
   mrp: 2400,
   stock: 80,
@@ -406,7 +407,7 @@ const DEFAULT_FACEWASH_TEMPLATE = {
   name: '5 IN 1 Total Face Cleanup Facewash',
   slug: '5-in-1-total-face-cleanup-facewash',
   category: 'Face Wash',
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 249,
   mrp: 249,
   stock: 150,
@@ -481,7 +482,7 @@ const DEFAULT_COMBO_TEMPLATE = {
   name: 'Hair & Face Care Combo Pack – 3 × 50 ml',
   slug: 'hair-face-care-combo-pack',
   category: "Combo's Zone",
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 549,
   mrp: 849,
   stock: 200,
@@ -577,7 +578,7 @@ const DEFAULT_MANS_GROOMING_TEMPLATE = {
   name: "Men's Deep Cleansing Grooming Wash",
   slug: 'mens-deep-cleansing-grooming-wash',
   category: "Man's Grooming",
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 249,
   mrp: 249,
   stock: 150,
@@ -642,7 +643,7 @@ const DEFAULT_HAIR_PERFUME_TEMPLATE = {
   name: 'Hair Smoothing + Perfume Spray',
   slug: 'hair-smoothing-perfume-spray',
   category: 'Hair Perfume',
-  curatedCollection: 'Bestsellers',
+  curatedCollection: 'NEW ARRIVAL',
   price: 975,
   mrp: 1299,
   stock: 120,
@@ -750,7 +751,7 @@ export function ProductFormModal({
     name: '',
     slug: '',
     category: 'Shampoo',
-    curatedCollection: 'Bestsellers',
+    curatedCollection: 'NEW ARRIVAL',
     price: 1975,
     mrp: 2499,
     stock: 50,
@@ -799,6 +800,7 @@ export function ProductFormModal({
       setFormData({
         ...initialProduct,
         category: resolvedCategory,
+        curatedCollection: normalizeProductTag(initialProduct.curatedCollection),
         productType: isCombo ? 'combo' : 'single',
         images: initialProduct.images || [],
         comboItems: initialProduct.comboItems || (isCombo ? DEFAULT_COMBO_TEMPLATE.comboItems : []),
@@ -1228,7 +1230,7 @@ export function ProductFormModal({
         ...formData,
         productType,
         category: formData.category || (productType === 'combo' ? "Combo's Zone" : 'Shampoo'),
-        curatedCollection: formData.curatedCollection || 'Bestsellers',
+        curatedCollection: formData.curatedCollection !== undefined ? formData.curatedCollection : 'NEW ARRIVAL',
         price,
         mrp,
         discountPercentage,
@@ -1523,22 +1525,45 @@ export function ProductFormModal({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
-                    Curated Collection (Home Page)
+                    Product Tag (Card Right Badge)
                   </label>
                   <select
-                    value={formData.curatedCollection}
+                    value={formData.curatedCollection ?? ''}
                     onChange={(e) => setFormData({ ...formData, curatedCollection: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal font-medium focus:outline-none"
+                    className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal font-bold focus:outline-none"
                   >
-                    <option value="Bestsellers">Bestsellers (Featured on Home Page)</option>
-                    <option value="Professional Salon Series">Professional Salon Series</option>
-                    <option value="Restorative Care">Restorative Care</option>
-                    <option value="Scalp Rituals">Scalp Rituals</option>
-                    <option value="Daily Luxury">Daily Luxury</option>
+                    {PRODUCT_TAGS.map((tag) => (
+                      <option key={tag.value} value={tag.value}>
+                        {tag.description === tag.label
+                          ? tag.label
+                          : `${tag.label} — ${tag.description}`}
+                      </option>
+                    ))}
+                    <option value="">No Tag</option>
+                    {formData.curatedCollection &&
+                      !PRODUCT_TAGS.some((t) => t.value === formData.curatedCollection) && (
+                        <option value={formData.curatedCollection}>
+                          {formData.curatedCollection}
+                        </option>
+                      )}
                   </select>
-                  <p className="text-[10px] text-charcoal-muted mt-1">
-                    ✓ "Bestsellers" will automatically display on the Home Page carousel!
-                  </p>
+                  {(() => {
+                    const preview = getProductTagBadge(formData.curatedCollection);
+                    return preview ? (
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <span className="text-[10px] text-charcoal-muted">Card right preview:</span>
+                        <span
+                          className={`text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full whitespace-nowrap ${preview.badgeClassName}`}
+                        >
+                          {preview.label}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-charcoal-muted mt-1">
+                        No right-side tag badge will be displayed on this product card.
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <div>

@@ -21,6 +21,7 @@ import {
   PRODUCTS_SYNC_CHANNEL,
 } from '@/lib/api';
 import { STOREFRONT_CATEGORIES, normalizeCategoryName } from '@/lib/categories';
+import { PRODUCT_TAGS } from '@/lib/product-tags';
 
 function ShopContent() {
   const searchParams = useSearchParams();
@@ -73,10 +74,11 @@ function ShopContent() {
   };
 
   const collections = [
-    { label: 'All Collections', value: 'All' },
-    { label: 'Awarded Bestsellers', value: 'Bestsellers' },
-    { label: 'Salon Exclusive Backbar', value: 'Salon Exclusive' },
-    { label: 'Clean Formulation Lab', value: 'Clean Formulation' },
+    { label: 'All Tags', value: 'All' },
+    ...PRODUCT_TAGS.map((tag) => ({
+      label: tag.label,
+      value: tag.value,
+    })),
   ];
 
   const priceRanges = [
@@ -290,7 +292,7 @@ function ShopContent() {
               onClick={() => toggleSection('collections')}
               className="w-full flex items-center justify-between text-xs uppercase tracking-widest font-bold text-charcoal mb-3"
             >
-              <span>Collections</span>
+              <span>Product Tags</span>
               {openSections.collections ? <ChevronUp className="w-3.5 h-3.5 text-charcoal-muted" /> : <ChevronDown className="w-3.5 h-3.5 text-charcoal-muted" />}
             </button>
             {openSections.collections && (
