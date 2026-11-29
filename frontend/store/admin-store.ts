@@ -49,7 +49,7 @@ export const useAdminStore = create<AdminStore>()(
               password: cleanPass,
             }),
           });
-
+                  
           const data = await res.json();
 
           if (res.ok && data.success && data.token) {

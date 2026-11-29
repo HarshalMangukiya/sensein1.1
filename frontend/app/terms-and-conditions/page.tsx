@@ -99,7 +99,7 @@ export default function TermsAndConditionsPage() {
               Due to the personal nature of luxury cosmetics and hygiene regulations, opened or used bottles cannot be returned.
             </p>
             <ul className="list-disc pl-5 space-y-1 text-neutral-600">
-              <li><strong>Transit Damage or Defect:</strong> If your order arrives damaged or incorrect, notify our concierge at <span className="text-[#5A3859] font-medium">concierge@sensein.in</span> within 48 hours with photographic evidence. We will dispatch an expedited complimentary replacement without delay.</li>
+              <li><strong>Transit Damage or Defect:</strong> If your order arrives damaged or incorrect, notify our concierge at <span className="text-[#5A3859] font-medium">senseinindia2024@gmail.com</span> within 48 hours with photographic evidence. We will dispatch an expedited complimentary replacement or process a refund in accordance with our <Link href="/refund-and-cancellation-policy" className="text-[#5A3859] font-medium hover:underline">Refund &amp; Cancellation Policy</Link>.</li>
               <li><strong>Cancellation:</strong> Orders may be cancelled prior to dispatch by contacting concierge support. Once handed to the courier, orders cannot be intercepted.</li>
             </ul>
           </section>

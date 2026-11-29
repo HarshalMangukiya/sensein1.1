@@ -194,11 +194,15 @@ export function Footer() {
 
         {/* Bottom Bar: Copyright, Links & Powered By */}
         <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] text-white/60 border-t border-white/10 mt-2">
-          <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-6 text-center sm:text-left">
+          <div className="flex flex-col items-center md:items-start gap-2.5 text-center md:text-left">
             <p>© {new Date().getFullYear()} SENSEIN PROFESSIONAL. All Rights Reserved.</p>
-            <div className="flex gap-5 text-white/50">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-5 gap-y-2 text-white/70">
+              <Link href="/about-us" className="hover:text-white transition">About Us</Link>
+              <Link href="/contact-us" className="hover:text-white transition">Contact Us</Link>
+              <Link href="/refund-and-cancellation-policy" className="hover:text-white transition">Refund &amp; Cancellation Policy</Link>
+              <Link href="/shipping-and-delivery-policy" className="hover:text-white transition">Shipping &amp; Delivery Policy</Link>
               <Link href="/privacy-policy" className="hover:text-white transition">Privacy Policy</Link>
-              <Link href="/terms-and-conditions" className="hover:text-white transition">Terms & Conditions</Link>
+              <Link href="/terms-and-conditions" className="hover:text-white transition">Terms &amp; Conditions</Link>
               <Link href="/wholesale" className="hover:text-white transition">Wholesale Inquiry</Link>
             </div>
           </div>
