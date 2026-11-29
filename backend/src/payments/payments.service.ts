@@ -29,8 +29,16 @@ export class PaymentsService {
   }
 
   private getCashfreeConfig() {
-    const appId = (process.env.CASHFREE_APP_ID || '').trim();
-    const secretKey = (process.env.CASHFREE_SECRET_KEY || '').trim();
+    const appId = (
+      process.env.CASHFREE_APP_ID ||
+      process.env.CASHFREE_CLIENT_ID ||
+      ''
+    ).trim();
+    const secretKey = (
+      process.env.CASHFREE_SECRET_KEY ||
+      process.env.CASHFREE_CLIENT_SECRET ||
+      ''
+    ).trim();
     const envRaw = (process.env.CASHFREE_ENV || '').trim().toLowerCase();
     const env: 'production' | 'sandbox' =
       envRaw === 'sandbox'
@@ -52,8 +60,11 @@ export class PaymentsService {
   ): Promise<T> {
     const { appId, secretKey, baseUrl } = this.getCashfreeConfig();
     if (!appId || !secretKey) {
+      this.logger.error(
+        'Missing Cashfree backend env vars. Set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in Vercel/server Environment Variables.',
+      );
       throw new InternalServerErrorException(
-        'Cashfree payment gateway credentials are not configured.',
+        'Cashfree payment gateway credentials (CASHFREE_APP_ID / CASHFREE_SECRET_KEY) are not configured on the backend server.',
       );
     }
 

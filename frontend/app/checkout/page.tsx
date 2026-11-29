@@ -311,6 +311,7 @@ export default function CheckoutPage() {
         clearCart();
       } else if (result?.error) {
         sessionStorage.removeItem('sensein_pending_cf_order');
+        setLoading(false);
         if (result.error?.code !== 'payment_aborted') {
           alert(result.error?.message || 'Payment could not be completed. Please try again.');
         }
@@ -319,6 +320,7 @@ export default function CheckoutPage() {
       }
     } catch (err: any) {
       sessionStorage.removeItem('sensein_pending_cf_order');
+      setLoading(false);
       console.error('Cashfree checkout failed:', err);
       alert(err?.message || 'Unable to process Cashfree payment. Please try again.');
     } finally {
