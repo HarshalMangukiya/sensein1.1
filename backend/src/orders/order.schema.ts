@@ -42,7 +42,7 @@ export class Order {
   @Prop({ required: true })
   total: number;
 
-  @Prop({ default: 'razorpay' })
+  @Prop({ default: 'cashfree' })
   paymentMethod: string;
 
   @Prop({ default: 'PAID' })
@@ -52,10 +52,10 @@ export class Order {
   orderStatus: string;
 
   @Prop()
-  razorpayOrderId?: string;
+  cashfreeOrderId?: string;
 
   @Prop()
-  razorpayPaymentId?: string;
+  cashfreePaymentId?: string;
 
   @Prop({ index: true })
   awbNumber?: string;

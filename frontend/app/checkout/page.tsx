@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
@@ -20,29 +20,29 @@ import {
 } from 'lucide-react';
 import { useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
-import { checkPincodeServiceability, createRazorpayOrder, verifyRazorpayPayment, placeOrder } from '@/lib/api';
+import { checkPincodeServiceability, createCashfreeOrder, verifyCashfreePayment, placeOrder } from '@/lib/api';
 
 declare global {
   interface Window {
-    Razorpay: any;
+    Cashfree: any;
   }
 }
 
-function loadRazorpayScript(): Promise<boolean> {
+function loadCashfreeScript(): Promise<boolean> {
   return new Promise((resolve) => {
-    if (typeof window !== 'undefined' && (window as any).Razorpay) {
+    if (typeof window !== 'undefined' && typeof window.Cashfree === 'function') {
       return resolve(true);
     }
-    const existing = document.getElementById('razorpay-checkout-script');
+    const existing = document.getElementById('cashfree-checkout-script');
     if (existing) {
-      if ((window as any).Razorpay) return resolve(true);
+      if (typeof window.Cashfree === 'function') return resolve(true);
       existing.addEventListener('load', () => resolve(true));
       existing.addEventListener('error', () => resolve(false));
       return;
     }
     const script = document.createElement('script');
-    script.id = 'razorpay-checkout-script';
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.id = 'cashfree-checkout-script';
+    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
     script.async = true;
     script.onload = () => resolve(true);
     script.onerror = () => resolve(false);
@@ -81,11 +81,13 @@ export default function CheckoutPage() {
     state: 'Haryana',
   });
 
-  const [paymentMethod] = useState<'razorpay'>('razorpay');
+  const [paymentMethod] = useState<'cashfree'>('cashfree');
   const [loading, setLoading] = useState(false);
+  const [verifyingReturn, setVerifyingReturn] = useState(false);
   const [pincodeLoading, setPincodeLoading] = useState(false);
   const [orderConfirmed, setOrderConfirmed] = useState<any | null>(null);
   const [inputCoupon, setInputCoupon] = useState('');
+  const returnHandledRef = useRef(false);
 
   const subtotal = getSubtotal();
   const discount = getTotalDiscount();
@@ -105,6 +107,53 @@ export default function CheckoutPage() {
       setAuthNotice(null);
     }
   }, [user]);
+
+  // Handle redirect return from Cashfree checkout (mobile / in-app browser fallback)
+  useEffect(() => {
+    if (typeof window === 'undefined' || returnHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const cfOrderId = params.get('cf_order_id');
+    if (!cfOrderId) return;
+
+    returnHandledRef.current = true;
+    setVerifyingReturn(true);
+
+    (async () => {
+      try {
+        const verified = await verifyCashfreePayment({ order_id: cfOrderId });
+        const draftRaw = sessionStorage.getItem('sensein_pending_cf_order');
+        sessionStorage.removeItem('sensein_pending_cf_order');
+
+        const draft = draftRaw ? JSON.parse(draftRaw) : null;
+        if (draft) {
+          const orderRecord = await placeOrder({
+            customer: draft.customer,
+            items: draft.items,
+            subtotal: draft.subtotal,
+            discount: draft.discount,
+            couponCode: draft.couponCode,
+            shippingFee: draft.shippingFee,
+            total: draft.total,
+            paymentMethod: 'cashfree',
+            paymentStatus: 'PAID',
+            cashfreeOrderId: verified.orderId || cfOrderId,
+            cashfreePaymentId: verified.paymentId,
+            freeGifts: draft.freeGifts || [],
+          });
+          setOrderConfirmed(orderRecord);
+          clearCart();
+        } else {
+          alert(`Payment confirmed (Order ID: ${cfOrderId}). Please check My Orders for your order confirmation.`);
+        }
+      } catch (err: any) {
+        console.error('Cashfree redirect verification error:', err);
+        alert(err?.message || 'Payment could not be verified. Please contact support if amount was debited.');
+      } finally {
+        window.history.replaceState({}, '', '/checkout');
+        setVerifyingReturn(false);
+      }
+    })();
+  }, [clearCart]);
 
   // Auto pincode check when length is 6
   useEffect(() => {
@@ -153,99 +202,126 @@ export default function CheckoutPage() {
       return;
     }
 
+    const cleanPhone = formData.phone.replace(/\D/g, '');
+    if (cleanPhone.length < 10) {
+      alert('Please enter a valid 10-digit mobile number to proceed with payment.');
+      return;
+    }
+
     setLoading(true);
 
-    // Razorpay Online Payment Flow
+    // Cashfree Online Payment Flow
     try {
-      // 1. Ensure Razorpay checkout SDK is loaded
-      const scriptReady = await loadRazorpayScript();
-      if (!scriptReady || typeof window === 'undefined' || !window.Razorpay) {
-        alert('Could not initialize Razorpay payment gateway. Please check your internet connection and try again.');
+      // 1. Ensure Cashfree JS SDK v3 is loaded
+      const scriptReady = await loadCashfreeScript();
+      if (!scriptReady || typeof window === 'undefined' || typeof window.Cashfree !== 'function') {
+        alert('Could not initialize Cashfree payment gateway. Please check your internet connection and try again.');
         setLoading(false);
         return;
       }
 
-      // 2. Create official order on NestJS backend
-      const orderRes = await createRazorpayOrder(finalTotal, {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const returnUrl = origin.startsWith('https://')
+        ? `${origin}/checkout?cf_order_id={order_id}`
+        : undefined;
+
+      // 2. Create Cashfree order & payment session on NestJS backend
+      const orderRes = await createCashfreeOrder({
+        amount: finalTotal,
+        currency: 'INR',
         customerName: formData.name,
-        email: formData.email,
-        userId: user?.id,
+        customerEmail: formData.email,
+        customerPhone: cleanPhone.slice(-10),
+        customerId: user?.id,
+        returnUrl,
+        notes: {
+          customerName: formData.name,
+          email: formData.email,
+          userId: user?.id,
+        },
       });
 
-      if (!orderRes || !orderRes.order?.id) {
-        alert('Failed to initialize payment session. Please try again.');
+      if (!orderRes || !orderRes.paymentSessionId || !orderRes.orderId) {
+        alert('Failed to initialize Cashfree payment session. Please try again.');
         setLoading(false);
         return;
       }
 
-      // 3. Open Razorpay Checkout modal
-      const options = {
-        key: orderRes.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_TdsVEj2PTlSRUc',
-        amount: orderRes.order.amount,
-        currency: orderRes.order.currency || 'INR',
-        name: 'SENSEIN PROFESSIONAL',
-        description: 'Luxury Haircare Ritual Order',
-        image: 'https://res.cloudinary.com/dqddawu42/image/upload/v1789820271/sensein/products/mask-1.jpg',
-        order_id: orderRes.order.id,
-        handler: async (response: any) => {
-          try {
-            setLoading(true);
-            // Verify HMAC-SHA256 signature on backend
-            await verifyRazorpayPayment({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
+      // Persist pending order details in sessionStorage for redirect fallback
+      try {
+        sessionStorage.setItem(
+          'sensein_pending_cf_order',
+          JSON.stringify({
+            orderId: orderRes.orderId,
+            customer: { ...formData, userId: user?.id },
+            items,
+            subtotal,
+            discount,
+            couponCode,
+            shippingFee: shipping,
+            total: finalTotal,
+            freeGifts: unlockedGifts,
+          }),
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
 
-            // Save verified PAID order in MongoDB Atlas
-            const orderRecord = await placeOrder({
-              customer: { ...formData, userId: user?.id },
-              items,
-              subtotal,
-              discount,
-              couponCode,
-              shippingFee: shipping,
-              total: finalTotal,
-              paymentMethod: 'razorpay',
-              paymentStatus: 'PAID',
-              razorpayOrderId: response.razorpay_order_id,
-              razorpayPaymentId: response.razorpay_payment_id,
-              freeGifts: unlockedGifts,
-            });
+      // 3. Initialize & launch Cashfree Checkout modal
+      const cfMode =
+        (orderRes.environment || process.env.NEXT_PUBLIC_CASHFREE_ENV || 'production') === 'sandbox'
+          ? 'sandbox'
+          : 'production';
+      const cashfree = window.Cashfree({ mode: cfMode });
 
-            setOrderConfirmed(orderRecord);
-            clearCart();
-          } catch (err: any) {
-            console.error('Payment processing or verification failed:', err);
-            alert(err?.message || 'Payment signature verification failed. Please contact support.');
-          } finally {
-            setLoading(false);
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            setLoading(false);
-          },
-        },
-        prefill: {
-          name: formData.name,
-          email: formData.email,
-          contact: formData.phone,
-        },
-        theme: {
-          color: '#5A3859',
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', (response: any) => {
-        setLoading(false);
-        alert(`Payment Failed: ${response.error?.description || response.error?.reason || 'Payment was declined by the issuer.'}`);
+      const result = await cashfree.checkout({
+        paymentSessionId: orderRes.paymentSessionId,
+        redirectTarget: '_modal',
       });
-      rzp.open();
+
+      if (result?.redirect) {
+        // Browser will navigate via Cashfree redirect flow
+        return;
+      }
+
+      if (result?.paymentDetails) {
+        const verified = await verifyCashfreePayment({
+          order_id: orderRes.orderId,
+        });
+
+        sessionStorage.removeItem('sensein_pending_cf_order');
+
+        // Save verified PAID order in MongoDB Atlas
+        const orderRecord = await placeOrder({
+          customer: { ...formData, userId: user?.id },
+          items,
+          subtotal,
+          discount,
+          couponCode,
+          shippingFee: shipping,
+          total: finalTotal,
+          paymentMethod: 'cashfree',
+          paymentStatus: 'PAID',
+          cashfreeOrderId: verified.orderId || orderRes.orderId,
+          cashfreePaymentId: verified.paymentId,
+          freeGifts: unlockedGifts,
+        });
+
+        setOrderConfirmed(orderRecord);
+        clearCart();
+      } else if (result?.error) {
+        sessionStorage.removeItem('sensein_pending_cf_order');
+        if (result.error?.code !== 'payment_aborted') {
+          alert(result.error?.message || 'Payment could not be completed. Please try again.');
+        }
+      } else {
+        sessionStorage.removeItem('sensein_pending_cf_order');
+      }
     } catch (err: any) {
-      console.error('Razorpay initialization failed:', err);
-      alert(err?.message || 'Unable to open payment modal. Please try again.');
+      sessionStorage.removeItem('sensein_pending_cf_order');
+      console.error('Cashfree checkout failed:', err);
+      alert(err?.message || 'Unable to process Cashfree payment. Please try again.');
+    } finally {
       setLoading(false);
     }
   };
@@ -308,6 +384,18 @@ export default function CheckoutPage() {
     );
   }
 
+  if (verifyingReturn) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-20 text-center">
+        <div className="w-12 h-12 rounded-full border-4 border-plum/20 border-t-plum animate-spin mx-auto mb-4" />
+        <h2 className="font-sans text-2xl font-bold text-charcoal tracking-tight">Verifying Payment...</h2>
+        <p className="text-xs text-charcoal-muted mt-2">
+          Confirming your Cashfree payment status securely. Please wait a moment.
+        </p>
+      </div>
+    );
+  }
+
   if (items.length === 0) {
     return (
       <div className="max-w-xl mx-auto px-4 py-20 text-center">
@@ -328,7 +416,7 @@ export default function CheckoutPage() {
 
   return (
     <>
-      <Script id="razorpay-checkout-script" src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
+      <Script id="cashfree-checkout-script" src="https://sdk.cashfree.com/js/v3/cashfree.js" strategy="afterInteractive" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
         <div className="mb-8">
@@ -533,7 +621,7 @@ export default function CheckoutPage() {
               </div>
 
               <div className="space-y-3 text-xs">
-                {/* Razorpay Secure Online Payment */}
+                {/* Cashfree Secure Online Payment */}
                 <div className="p-4 rounded border border-plum bg-plum/5 ring-1 ring-plum flex items-center justify-between">
                   <div className="flex items-start gap-3">
                     <div className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5 bg-plum text-white shadow-2xs">
@@ -542,7 +630,7 @@ export default function CheckoutPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-charcoal block text-sm">
-                          Razorpay Secure Online Payment (Prepaid)
+                          Cashfree Secure Online Payment (Prepaid)
                         </span>
                         <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-plum/10 text-plum border border-plum/20">
                           PRIORITY AIR
@@ -717,14 +805,14 @@ export default function CheckoutPage() {
                 {loading
                   ? 'Processing Order...'
                   : !user
-                  ? 'Log In & Pay with Razorpay'
-                  : `Pay with Razorpay • ₹${finalTotal.toLocaleString('en-IN')}`}
+                  ? 'Log In & Pay with Cashfree'
+                  : `Pay with Cashfree • ₹${finalTotal.toLocaleString('en-IN')}`}
                 {!user ? <Lock className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
               </button>
 
               <div className="flex items-center justify-center gap-2 text-[10px] text-charcoal-muted">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald" />
-                <span>Encrypted 256-Bit SSL • Authorized Razorpay Gateway</span>
+                <span>Encrypted 256-Bit SSL • Authorized Cashfree Gateway</span>
               </div>
             </div>
           </div>

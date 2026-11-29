@@ -203,9 +203,9 @@ export default function OrdersPage() {
                             Qty: {item.quantity || 1} {item.size ? `• ${item.size}` : ''} • ₹
                             {(item.price || 0).toLocaleString('en-IN')}
                           </p>
-                          {order.razorpayPaymentId && (
+                          {(order.cashfreePaymentId || order.razorpayPaymentId) && (
                             <p className="text-[10px] text-charcoal-subtle font-mono mt-0.5">
-                              Payment ID: {order.razorpayPaymentId}
+                              Payment ID: {order.cashfreePaymentId || order.razorpayPaymentId}
                             </p>
                           )}
                         </div>
@@ -451,12 +451,12 @@ export default function OrdersPage() {
                   <span>₹{(selectedInvoice.shippingFee || 0).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between font-bold text-charcoal text-sm pt-2 border-t border-border">
-                  <span>Total Paid (Razorpay)</span>
+                  <span>Total Paid (Cashfree)</span>
                   <span className="text-plum">₹{(selectedInvoice.total || 0).toLocaleString('en-IN')}</span>
                 </div>
-                {selectedInvoice.razorpayPaymentId && (
+                {(selectedInvoice.cashfreePaymentId || selectedInvoice.razorpayPaymentId) && (
                   <p className="text-[11px] text-charcoal-subtle font-mono pt-1">
-                    Razorpay Ref: {selectedInvoice.razorpayPaymentId}
+                    Payment Ref: {selectedInvoice.cashfreePaymentId || selectedInvoice.razorpayPaymentId}
                   </p>
                 )}
               </div>

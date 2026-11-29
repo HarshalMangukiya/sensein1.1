@@ -60,7 +60,7 @@ export default function PrivacyPolicyPage() {
                 <strong>Identity & Contact Details:</strong> Name, phone number, shipping address, and email address provided during checkout or OTP login.
               </li>
               <li>
-                <strong>Transactional Records:</strong> Order history, tracking numbers (AWB), invoices, and payment confirmation tokens. We never store credit/debit card numbers or CVV; all financial processing is secured via Razorpay PCI-DSS certified gateways.
+                <strong>Transactional Records:</strong> Order history, tracking numbers (AWB), invoices, and payment confirmation tokens. We never store credit/debit card numbers or CVV; all financial processing is secured via Cashfree PCI-DSS certified gateways.
               </li>
               <li>
                 <strong>Haircare Profile & Ritual Consultation:</strong> Hair texture, porosity concerns, scalp preferences, and ritual inquiries submitted to our concierge team.
@@ -102,7 +102,7 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul className="list-disc pl-5 space-y-1.5 text-neutral-600">
               <li><strong>Logistics Partners:</strong> Delhivery, BlueDart, and DTDC for door-to-door temperature-protected delivery.</li>
-              <li><strong>Payment Gateway:</strong> Razorpay for RBI-compliant, 3D-secure payments.</li>
+              <li><strong>Payment Gateway:</strong> Cashfree Payments for RBI-compliant, 3D-secure payments.</li>
               <li><strong>Communication Channels:</strong> Transactional SMS and WhatsApp updates for delivery alerts.</li>
             </ul>
           </section>

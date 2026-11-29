@@ -111,17 +111,17 @@ export class CreateOrderDto {
   @IsNumber()
   total: number;
 
-  @ApiProperty({ example: 'razorpay', enum: ['razorpay', 'cod'] })
+  @ApiProperty({ example: 'cashfree', enum: ['cashfree'] })
   @IsString()
   paymentMethod: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
-  razorpayPaymentId?: string;
+  cashfreePaymentId?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
-  razorpayOrderId?: string;
+  cashfreeOrderId?: string;
 
   @ApiProperty({ type: [String], required: false })
   @IsOptional()

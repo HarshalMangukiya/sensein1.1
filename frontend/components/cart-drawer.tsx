@@ -340,7 +340,7 @@ export function CartDrawer() {
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald" /> 256-Bit SSL Secure
               </span>
               <span>•</span>
-              <span>Razorpay Verified</span>
+              <span>Cashfree Verified</span>
               <span>•</span>
               <span>Free Pan-India Delivery</span>
             </div>

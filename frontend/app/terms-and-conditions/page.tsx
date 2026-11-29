@@ -71,7 +71,7 @@ export default function TermsAndConditionsPage() {
               All prices displayed on the website are in Indian Rupees (INR) and are inclusive of applicable Goods and Services Tax (GST).
             </p>
             <ul className="list-disc pl-5 space-y-1 text-neutral-600">
-              <li>We accept payments via UPI, Credit/Debit Cards, Net Banking, and select digital wallets through Razorpay.</li>
+              <li>We accept payments via UPI, Credit/Debit Cards, Net Banking, and select digital wallets through Cashfree Payments.</li>
               <li>Promotional coupon codes (e.g., LUXE10, SENSEIN200) are subject to specific minimum order criteria and cannot be combined unless explicitly stated.</li>
               <li>SENSEIN reserves the right to decline or cancel orders due to pricing errors or inventory constraints, with immediate full refund.</li>
             </ul>

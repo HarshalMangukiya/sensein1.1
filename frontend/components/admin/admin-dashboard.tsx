@@ -129,9 +129,15 @@ const normalizeOrder = (ord: any) => {
       size: it.size,
       image: it.image,
     })),
-    paymentMethod: ord.paymentMethod === 'razorpay' ? 'Prepaid (Razorpay)' : (ord.paymentMethod || 'Prepaid (Razorpay)'),
+    paymentMethod:
+      ord.paymentMethod === 'cashfree'
+        ? 'Prepaid (Cashfree)'
+        : ord.paymentMethod === 'razorpay'
+          ? 'Prepaid (Online)'
+          : (ord.paymentMethod || 'Prepaid (Cashfree)'),
     paymentStatus: (ord.paymentStatus || 'PAID').toUpperCase(),
-    razorpayOrderId: ord.razorpayOrderId || '',
+    cashfreeOrderId: ord.cashfreeOrderId || '',
+    cashfreePaymentId: ord.cashfreePaymentId || ord.razorpayPaymentId || '',
     awbNumber: ord.awbNumber || ord.shipment?.awb || '',
     carrier: ord.carrier || 'Delhivery Express Priority',
     trackingUrl: ord.trackingUrl || ord.shipment?.trackingUrl || '',
@@ -1240,9 +1246,9 @@ export function AdminDashboard() {
                                   {ord.paymentMethod}
                                 </span>
                               </div>
-                              {ord.razorpayPaymentId && (
-                                <p className="text-[9px] text-charcoal-subtle font-mono mt-0.5 truncate max-w-[130px]" title={`Razorpay ID: ${ord.razorpayPaymentId}`}>
-                                  {ord.razorpayPaymentId}
+                              {ord.cashfreePaymentId && (
+                                <p className="text-[9px] text-charcoal-subtle font-mono mt-0.5 truncate max-w-[130px]" title={`Payment ID: ${ord.cashfreePaymentId}`}>
+                                  {ord.cashfreePaymentId}
                                 </p>
                               )}
                             </td>

@@ -17,24 +17,44 @@ export class CreateOrderDto {
   @IsString()
   receipt?: string;
 
+  @ApiProperty({ example: 'Aditi Sharma', required: false })
+  @IsOptional()
+  @IsString()
+  customerName?: string;
+
+  @ApiProperty({ example: 'customer@example.com', required: false })
+  @IsOptional()
+  @IsString()
+  customerEmail?: string;
+
+  @ApiProperty({ example: '9811022334', required: false })
+  @IsOptional()
+  @IsString()
+  customerPhone?: string;
+
+  @ApiProperty({ example: 'cust_12345', required: false })
+  @IsOptional()
+  @IsString()
+  customerId?: string;
+
+  @ApiProperty({ example: 'https://sensein.in/checkout?cf_order_id={order_id}', required: false })
+  @IsOptional()
+  @IsString()
+  returnUrl?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   notes?: Record<string, any>;
 }
 
 export class VerifyPaymentDto {
-  @ApiProperty({ example: 'order_NxXXXXXXXX' })
+  @ApiProperty({ example: 'SEN_1730000000_ab12c' })
   @IsString()
   @IsNotEmpty()
-  razorpay_order_id: string;
+  order_id: string;
 
-  @ApiProperty({ example: 'pay_NyXXXXXXXX' })
+  @ApiProperty({ example: '1234567890', required: false })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  razorpay_payment_id: string;
-
-  @ApiProperty({ example: '9a9b8c...' })
-  @IsString()
-  @IsNotEmpty()
-  razorpay_signature: string;
+  cf_payment_id?: string;
 }

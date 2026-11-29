@@ -13,8 +13,15 @@ import { json, urlencoded } from 'express';
 export async function createApp(): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule);
 
-  // Increase payload limit for image uploads to Cloudinary
-  app.use(json({ limit: '50mb' }));
+  // Increase payload limit for image uploads to Cloudinary & capture rawBody for Cashfree webhooks
+  app.use(
+    json({
+      limit: '50mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    }),
+  );
   app.use(urlencoded({ extended: true, limit: '50mb' }));
 
   // Global CORS configuration for Next.js frontend
@@ -37,7 +44,7 @@ export async function createApp(): Promise<INestApplication> {
   const config = new DocumentBuilder()
     .setTitle('SENSEIN PROFESSIONAL — Luxury Cosmetics & Haircare API')
     .setDescription(
-      'Enterprise microservice architecture for SENSEIN luxury cosmetics. Features OTP auth with Redis, Razorpay payments, pincode logistics SLA, and B2B corporate inquiries.',
+      'Enterprise microservice architecture for SENSEIN luxury cosmetics. Features OTP auth with Redis, Cashfree payments, pincode logistics SLA, and B2B corporate inquiries.',
     )
     .setVersion('1.0.0')
     .addTag('Authentication')

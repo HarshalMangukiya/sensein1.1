@@ -18,6 +18,8 @@ export interface OrderRecord {
   paymentMethod: string;
   paymentStatus: 'PAID' | 'PENDING' | 'FAILED';
   orderStatus: 'CONFIRMED' | 'PROCESSING' | 'DISPATCHED' | 'DELIVERED';
+  cashfreeOrderId?: string;
+  cashfreePaymentId?: string;
   awbNumber?: string;
   carrier?: string;
   trackingUrl?: string;
@@ -73,7 +75,7 @@ export class OrdersService implements OnModuleInit {
             discount: 0,
             shippingFee: 0,
             total: 3498,
-            paymentMethod: 'Prepaid (Razorpay)',
+            paymentMethod: 'Prepaid (Cashfree)',
             paymentStatus: 'PAID',
             orderStatus: 'CONFIRMED',
             carrier: 'Delhivery Express Priority',
@@ -104,7 +106,7 @@ export class OrdersService implements OnModuleInit {
             discount: 0,
             shippingFee: 0,
             total: 2598,
-            paymentMethod: 'Prepaid (Razorpay)',
+            paymentMethod: 'Prepaid (Cashfree)',
             paymentStatus: 'PAID',
             orderStatus: 'CONFIRMED',
             carrier: 'Delhivery Express Priority',
@@ -137,11 +139,11 @@ export class OrdersService implements OnModuleInit {
       couponCode: dto.couponCode,
       shippingFee: dto.shippingFee,
       total: dto.total,
-      paymentMethod: dto.paymentMethod || 'razorpay',
+      paymentMethod: dto.paymentMethod || 'cashfree',
       paymentStatus: dto.paymentStatus || ((dto.paymentMethod || '').toLowerCase() === 'cod' ? 'PENDING' : 'PAID'),
       orderStatus: 'CONFIRMED',
-      razorpayOrderId: (dto as any).razorpayOrderId,
-      razorpayPaymentId: (dto as any).razorpayPaymentId,
+      cashfreeOrderId: (dto as any).cashfreeOrderId,
+      cashfreePaymentId: (dto as any).cashfreePaymentId,
       carrier: 'Delhivery Express Priority',
       freeGifts: dto.freeGifts || [],
     };
@@ -170,6 +172,8 @@ export class OrdersService implements OnModuleInit {
       paymentMethod: orderData.paymentMethod,
       paymentStatus: orderData.paymentStatus as any,
       orderStatus: orderData.orderStatus || 'CONFIRMED',
+      cashfreeOrderId: orderData.cashfreeOrderId,
+      cashfreePaymentId: orderData.cashfreePaymentId,
       awbNumber: orderData.awbNumber,
       carrier: orderData.carrier,
       trackingUrl: orderData.trackingUrl,

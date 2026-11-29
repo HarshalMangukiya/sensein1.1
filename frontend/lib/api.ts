@@ -1328,12 +1328,21 @@ export async function checkPincodeServiceability(pincode: string) {
   };
 }
 
-export async function createRazorpayOrder(amount: number, notes?: Record<string, any>) {
+export async function createCashfreeOrder(payload: {
+  amount: number;
+  currency?: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  customerId?: string;
+  returnUrl?: string;
+  notes?: Record<string, any>;
+}) {
   try {
     const res = await fetch(`${resolveApiBaseUrl()}/payments/create-order`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, notes }),
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
       return await res.json();
@@ -1341,15 +1350,14 @@ export async function createRazorpayOrder(amount: number, notes?: Record<string,
     const errData = await res.json().catch(() => ({}));
     throw new Error(errData.message || 'Payment order generation failed on server');
   } catch (e: any) {
-    console.error('Razorpay order creation error:', e);
+    console.error('Cashfree order creation error:', e);
     throw e;
   }
 }
 
-export async function verifyRazorpayPayment(data: {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
+export async function verifyCashfreePayment(data: {
+  order_id: string;
+  cf_payment_id?: string;
 }) {
   const res = await fetch(`${resolveApiBaseUrl()}/payments/verify`, {
     method: 'POST',
@@ -1358,7 +1366,7 @@ export async function verifyRazorpayPayment(data: {
   });
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.message || 'Payment signature verification failed');
+    throw new Error(errData.message || 'Payment verification failed');
   }
   return await res.json();
 }
@@ -1386,7 +1394,10 @@ export async function placeOrder(orderData: any) {
     shippingFee: orderData.shippingFee,
     total: orderData.total,
     paymentMethod: orderData.paymentMethod,
-    paymentStatus: orderData.paymentMethod === 'razorpay' ? 'PAID' : 'PENDING',
+    paymentStatus:
+      orderData.paymentMethod === 'cashfree' || orderData.paymentMethod === 'razorpay'
+        ? 'PAID'
+        : 'PENDING',
     orderStatus: 'CONFIRMED',
     carrier: 'Delhivery Express Priority',
     createdAt: new Date().toISOString(),
