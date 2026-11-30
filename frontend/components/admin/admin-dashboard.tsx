@@ -1337,18 +1337,25 @@ export function AdminDashboard() {
                                   )}
                                 </button>
 
-                                <select
-                                  value={ord.status}
-                                  disabled={statusUpdatingId === ord.id}
-                                  onChange={(e) => updateOrderStatus(ord.id, e.target.value)}
-                                  title="Confirmed: awaiting dispatch | Shipped: manifest AWB & notify customer | Delivered: send delivery notice | Cancelled: cancel Delhivery AWB & notify customer"
-                                  className="px-2.5 py-1.5 bg-white border border-border rounded-md text-[11px] text-charcoal focus:outline-none focus:border-plum font-medium shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                                >
-                                  <option value="Confirmed">Confirmed</option>
-                                  <option value="Shipped">Shipped</option>
-                                  <option value="Delivered">Delivered</option>
-                                  <option value="Cancelled">Cancelled</option>
-                                </select>
+                                {ord.status === 'Delivered' ? (
+                                  <span
+                                    className="px-2.5 py-1.5 rounded-md bg-emerald-light/60 border border-emerald/20 text-emerald-accent text-[11px] font-semibold"
+                                    title="Delivered via courier tracking"
+                                  >
+                                    Delivered
+                                  </span>
+                                ) : (
+                                  <select
+                                    value={ord.status === 'Cancelled' ? 'Cancelled' : 'Confirmed'}
+                                    disabled={statusUpdatingId === ord.id}
+                                    onChange={(e) => updateOrderStatus(ord.id, e.target.value)}
+                                    title="Confirmed: active order (live shipping status syncs via Delhivery) | Cancelled: cancel Delhivery AWB & notify customer"
+                                    className="px-2.5 py-1.5 bg-white border border-border rounded-md text-[11px] text-charcoal focus:outline-none focus:border-plum font-medium shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                  >
+                                    <option value="Confirmed">Confirmed</option>
+                                    <option value="Cancelled">Cancelled</option>
+                                  </select>
+                                )}
                               </div>
                             </td>
                           </tr>
