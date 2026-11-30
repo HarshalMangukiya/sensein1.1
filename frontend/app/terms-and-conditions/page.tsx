@@ -85,7 +85,7 @@ export default function TermsAndConditionsPage() {
               Orders are dispatched from our climate-controlled fulfillment hub within 24–48 hours of order confirmation.
             </p>
             <ul className="list-disc pl-5 space-y-1 text-neutral-600">
-              <li><strong>Complimentary Shipping:</strong> Automatically granted on all domestic orders of ₹499 and above.</li>
+              <li><strong>Complimentary Shipping:</strong> Automatically granted on all domestic orders of ₹999 and above.</li>
               <li><strong>Standard Delivery:</strong> 2 to 5 business days for major metropolitan areas; 4 to 7 business days for regional destinations.</li>
               <li><strong>Tracking:</strong> An Airway Bill (AWB) number with live real-time tracking will be transmitted to your registered phone number and email upon handover to logistics partners.</li>
             </ul>

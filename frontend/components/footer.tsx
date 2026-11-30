@@ -1,23 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { Mail, Phone, ArrowRight, Shield, Award, Sparkles, Heart } from 'lucide-react';
+import { Mail, Phone, Shield, Award, Sparkles, Heart } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { STOREFRONT_CATEGORIES } from '@/lib/categories';
 
 export function Footer() {
-  const [subscribed, setSubscribed] = useState(false);
-  const [email, setEmail] = useState('');
-
-  const handleSubscribe = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (email) {
-      setSubscribed(true);
-      setEmail('');
-    }
-  };
-
   return (
     <footer className="bg-[#5A3859] text-white pt-12 sm:pt-16 pb-12 border-t border-white/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -55,7 +44,7 @@ export function Footer() {
               <h4 className="text-[11px] sm:text-xs uppercase tracking-wider sm:tracking-widest font-semibold text-white">
                 Pan-India Express
               </h4>
-              <p className="text-[10px] sm:text-[11px] text-white/60 mt-0.5">Free Shipping ₹499+</p>
+              <p className="text-[10px] sm:text-[11px] text-white/60 mt-0.5">Free Shipping ₹999+</p>
             </div>
           </div>
 
@@ -72,8 +61,8 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Middle Navigation & Newsletter */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-8 sm:gap-10 py-10 sm:py-12 border-b border-white/10">
+        {/* Middle Navigation */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 sm:gap-10 py-10 sm:py-12 border-b border-white/10">
           {/* Brand Col */}
           <div className="md:col-span-2 space-y-4">
             <div className="mb-2">
@@ -154,41 +143,6 @@ export function Footer() {
                 </Link>
               </li>
             </ul>
-          </div>
-
-          {/* Newsletter Subscription */}
-          <div>
-            <h5 className="text-xs uppercase tracking-widest font-semibold text-gold mb-4">
-              Private Salon Circle
-            </h5>
-            <p className="text-xs text-white/70 mb-3 leading-relaxed">
-              Subscribe for private formulation launches and receive an immediate 10% privilege code.
-            </p>
-            {subscribed ? (
-              <div className="p-3 bg-white/10 rounded text-xs text-gold border border-gold/30">
-                ✓ Welcome to the Circle. Use code <strong>LUXE10</strong> at checkout.
-              </div>
-            ) : (
-              <form onSubmit={handleSubscribe} className="space-y-2">
-                <div className="relative">
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter your email address"
-                    className="w-full px-3 py-2.5 bg-white/10 border border-white/20 rounded text-xs text-white placeholder-white/50 focus:outline-none focus:border-gold"
-                  />
-                  <button
-                    type="submit"
-                    className="absolute right-1.5 top-1.5 p-1 text-gold hover:text-white transition"
-                    aria-label="Submit email"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
         </div>
 

@@ -145,7 +145,7 @@ export class ShippingService implements OnModuleInit {
               prepaidAvailable: isPrepaid,
               expressDeliveryAvailable: true,
               shippingCharge: 0, // Free Pan-India Luxury Shipping
-              freeShippingThreshold: 499,
+              freeShippingThreshold: 999,
               source: 'delhivery-live',
             };
           }
@@ -181,7 +181,7 @@ export class ShippingService implements OnModuleInit {
       prepaidAvailable: true,
       expressDeliveryAvailable: isMetro,
       shippingCharge: 0,
-      freeShippingThreshold: 499,
+      freeShippingThreshold: 999,
       source: 'directory-fallback',
     };
   }

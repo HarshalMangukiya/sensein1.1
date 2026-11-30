@@ -39,7 +39,7 @@ const PRESET_MESSAGES = [
   { text: '⚡ USE CODE: LUXE10 FOR EXTRA PRIVILEGE DISCOUNT', isTag: false, link: '' },
   { text: '🧪 LIVE PAYMENT VERIFICATION: ₹1 TEST ITEM AVAILABLE IN CATALOG', isTag: false, link: '/shop' },
   { text: 'PARISIAN BOTANICAL CELLULAR HAIR ARCHITECTURE', isTag: false, link: '' },
-  { text: '✨ PAN-INDIA EXPRESS DISPATCH ON ORDERS ABOVE ₹499', isTag: false, link: '' },
+  { text: '✨ PAN-INDIA EXPRESS DISPATCH ON ORDERS ABOVE ₹999', isTag: false, link: '' },
   { text: '💎 EXCLUSIVE SALON PRO FORMULAS CRAFTED IN PARIS', isTag: false, link: '' },
 ];
 

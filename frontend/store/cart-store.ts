@@ -459,7 +459,7 @@ export const useCartStore = create<CartStore>((set, get) => ({
     ) {
       return 0;
     }
-    return subtotal >= 499 ? 0 : 99;
+    return subtotal >= 999 ? 0 : 99;
   },
 
   getFinalTotal: () => {

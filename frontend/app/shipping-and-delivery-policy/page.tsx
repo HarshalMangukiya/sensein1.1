@@ -84,11 +84,11 @@ export default function ShippingAndDeliveryPolicyPage() {
             </h2>
             <ul className="list-disc pl-5 space-y-1.5 text-neutral-600">
               <li>
-                <strong>Complimentary Free Shipping:</strong> Orders of <strong>₹499 and above</strong>{' '}
+                <strong>Complimentary Free Shipping:</strong> Orders of <strong>₹999 and above</strong>{' '}
                 qualify for free Pan-India delivery across serviceable pin codes.
               </li>
               <li>
-                <strong>Orders Below ₹499:</strong> Any applicable standard shipping fee is clearly
+                <strong>Orders Below ₹999:</strong> Any applicable standard shipping fee is clearly
                 calculated and displayed on the checkout summary before you complete your payment.
               </li>
               <li>
