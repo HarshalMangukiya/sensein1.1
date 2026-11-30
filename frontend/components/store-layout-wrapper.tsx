@@ -21,7 +21,7 @@ export function StoreLayoutWrapper({ children }: { children: React.ReactNode }) 
   // On admin routes, render full-bleed without consumer store elements
   if (isAdminRoute) {
     return (
-      <div className="min-h-screen w-full bg-[#FAF7F5] text-charcoal antialiased">
+      <div className="min-h-screen w-full bg-[#FAF7F5] text-charcoal antialiased print:min-h-0 print:bg-white">
         {children}
       </div>
     );

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Package, CreditCard, Heart, MapPin, Award } from 'lucide-react';
+import { ArrowRight, Package, CreditCard, Heart, MapPin, Award, Truck, Copy, Check } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 import { fetchUserOrders } from '@/lib/api';
 
@@ -10,6 +10,7 @@ export default function DashboardOverview() {
   const { user } = useAuthStore();
   const [latestOrder, setLatestOrder] = useState<any | null>(null);
   const [loadingOrder, setLoadingOrder] = useState(true);
+  const [copiedAwb, setCopiedAwb] = useState(false);
 
   useEffect(() => {
     async function loadLatest() {
@@ -87,7 +88,7 @@ export default function DashboardOverview() {
                 <div className="h-5 bg-alabaster rounded w-3/4"></div>
               </div>
             ) : latestOrder ? (
-              <div className="space-y-1 mb-6">
+              <div className="space-y-2 mb-6">
                 <p className="text-xs font-semibold text-charcoal-muted uppercase tracking-wider">
                   Order #{latestOrder.orderNumber}
                 </p>
@@ -106,6 +107,40 @@ export default function DashboardOverview() {
                     : 'Recently'}{' '}
                   • <strong className="text-plum">₹{(latestOrder.total || 0).toLocaleString('en-IN')}</strong>
                 </p>
+                <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-charcoal-muted font-medium">
+                    <Truck className="w-3.5 h-3.5 text-plum" /> Tracking ID:
+                  </span>
+                  {latestOrder.awbNumber || latestOrder.shipment?.awb ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <code className="font-mono text-xs font-bold text-charcoal bg-[#FAF7F5] px-2 py-0.5 rounded border border-border">
+                        {latestOrder.awbNumber || latestOrder.shipment?.awb}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const awb = latestOrder.awbNumber || latestOrder.shipment?.awb;
+                          if (!awb) return;
+                          navigator.clipboard.writeText(awb);
+                          setCopiedAwb(true);
+                          setTimeout(() => setCopiedAwb(false), 2000);
+                        }}
+                        className="p-1 text-charcoal-muted hover:text-plum transition cursor-pointer"
+                        title="Copy Tracking ID"
+                      >
+                        {copiedAwb ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-mono text-charcoal-muted">
+                      Pending Dispatch Allocation
+                    </span>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-1 mb-6">
@@ -116,10 +151,14 @@ export default function DashboardOverview() {
           </div>
 
           <Link
-            href={latestOrder ? "/dashboard/orders" : "/shop"}
+            href={
+              latestOrder
+                ? `/dashboard/orders?track=${encodeURIComponent(latestOrder.orderNumber)}`
+                : '/shop'
+            }
             className="inline-flex items-center justify-center w-full sm:w-auto px-5 py-2.5 border border-[#5A3859] text-[#5A3859] hover:bg-[#5A3859] hover:text-white transition-colors text-xs font-bold uppercase tracking-widest rounded-sm"
           >
-            {latestOrder ? "Track Order" : "Explore Formulations"}
+            {latestOrder ? 'Track Order' : 'Explore Formulations'}
           </Link>
         </div>
       </div>

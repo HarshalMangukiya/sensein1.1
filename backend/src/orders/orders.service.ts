@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, Logger, OnModuleInit, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import * as nodemailer from 'nodemailer';
 import { Order, OrderDocument } from './order.schema';
 import { CreateOrderDto } from './orders.dto';
 import { ShippingService } from '../shipping/shipping.service';
@@ -157,6 +158,42 @@ export class OrdersService implements OnModuleInit {
       this.logger.warn(`MongoDB order storage error: ${err.message}`);
     }
 
+    // Automatically allocate Delhivery tracking ID (AWB) upon prepaid order purchase
+    if (orderData.paymentStatus === 'PAID' && dto.customer?.pincode) {
+      try {
+        const autoShipment = await Promise.race([
+          this.shippingService.createShipment(
+            {
+              orderNumber,
+              customerName: dto.customer?.name || 'Patron',
+              address: dto.customer?.address || 'Customer Delivery Address',
+              pincode: dto.customer?.pincode,
+              city: dto.customer?.city || 'India',
+              state: dto.customer?.state || 'India',
+              phone: dto.customer?.phone || '9811022334',
+              totalAmount: dto.total,
+              paymentMode: 'Prepaid',
+              codAmount: 0,
+              items: dto.items || [],
+            },
+            false,
+          ),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500)),
+        ]);
+
+        if (autoShipment?.success && autoShipment.waybill) {
+          orderData.awbNumber = autoShipment.waybill;
+          orderData.trackingUrl =
+            autoShipment.trackingUrl ||
+            `https://www.delhivery.com/track/package/${autoShipment.waybill}`;
+          orderData.carrier = autoShipment.carrier || orderData.carrier;
+          this.logger.log(`Auto-assigned AWB ${autoShipment.waybill} to new order ${orderNumber}`);
+        }
+      } catch (err: any) {
+        this.logger.warn(`Auto Delhivery AWB assignment skipped for ${orderNumber}: ${err.message}`);
+      }
+    }
+
     this.logger.log(`Order ${orderNumber} ready for admin dispatch in SENSEIN Executive Console.`);
 
     const orderRecord: OrderRecord = {
@@ -200,14 +237,15 @@ export class OrdersService implements OnModuleInit {
       throw new NotFoundException(`Order ${idOrNumber} not found.`);
     }
 
-    if (order.awbNumber) {
-      const tracking = await this.shippingService.trackShipment(order.awbNumber);
+    const resolvedAwb = order.awbNumber || order.shipment?.awb;
+    if (resolvedAwb) {
+      const tracking = await this.shippingService.trackShipment(resolvedAwb);
       return {
         orderId: order.orderNumber,
-        awb: order.awbNumber,
+        awb: resolvedAwb,
         courier: tracking.courier || order.carrier || 'Delhivery Express Priority',
         status: tracking.status || order.orderStatus || 'In Transit',
-        trackingUrl: tracking.trackingUrl || `https://www.delhivery.com/track/package/${order.awbNumber}`,
+        trackingUrl: tracking.trackingUrl || `https://www.delhivery.com/track/package/${resolvedAwb}`,
         currentLocation: tracking.currentLocation || null,
         estimatedDelivery: tracking.estimatedDelivery || null,
         origin: tracking.origin || null,
@@ -285,10 +323,22 @@ export class OrdersService implements OnModuleInit {
 
       const list = await this.orderModel.find(query).sort({ createdAt: -1 }).lean();
       if (list && list.length > 0) {
-        return list.map((ord: any) => ({
-          ...ord,
-          id: ord._id?.toString() || ord.orderNumber,
-        }));
+        return list.map((ord: any) => {
+          const awb = ord.awbNumber || ord.shipment?.awb;
+          return {
+            ...ord,
+            id: ord._id?.toString() || ord.orderNumber,
+            ...(awb
+              ? {
+                  awbNumber: awb,
+                  trackingUrl:
+                    ord.trackingUrl ||
+                    ord.shipment?.trackingUrl ||
+                    `https://www.delhivery.com/track/package/${awb}`,
+                }
+              : {}),
+          };
+        });
       } else if (Object.keys(query).length > 0) {
         return [];
       }
@@ -341,10 +391,22 @@ export class OrdersService implements OnModuleInit {
         .lean();
 
       if (list && list.length > 0) {
-        return list.map((ord: any) => ({
-          ...ord,
-          id: ord._id?.toString() || ord.orderNumber,
-        }));
+        return list.map((ord: any) => {
+          const awb = ord.awbNumber || ord.shipment?.awb;
+          return {
+            ...ord,
+            id: ord._id?.toString() || ord.orderNumber,
+            ...(awb
+              ? {
+                  awbNumber: awb,
+                  trackingUrl:
+                    ord.trackingUrl ||
+                    ord.shipment?.trackingUrl ||
+                    `https://www.delhivery.com/track/package/${awb}`,
+                }
+              : {}),
+          };
+        });
       }
     } catch (e: any) {
       this.logger.warn(`Error querying user orders from MongoDB: ${e.message}`);
@@ -360,32 +422,194 @@ export class OrdersService implements OnModuleInit {
       .reverse();
   }
 
+  private createMailTransporter(): nodemailer.Transporter | null {
+    const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+    const port = Number(process.env.SMTP_PORT) || 587;
+    const user = (process.env.SMTP_USER || 'senseinindia2024@gmail.com').trim();
+    const pass = (process.env.SMTP_PASS || '').trim();
+    if (!user || !pass) return null;
+
+    if (host.toLowerCase().includes('gmail') || user.toLowerCase().includes('gmail.com')) {
+      return nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user, pass },
+      });
+    }
+    return nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+    });
+  }
+
+  private async sendOrderStatusEmail(
+    order: any,
+    newStatus: 'SHIPPED' | 'DELIVERED' | 'CANCELLED',
+  ): Promise<boolean> {
+    const recipientEmail = (order?.customer?.email || '').trim();
+    if (!recipientEmail) return false;
+
+    const transporter = this.createMailTransporter();
+    if (!transporter) return false;
+
+    const orderNumber = order.orderNumber || order.id;
+    const customerName = order.customer?.name || 'Valued Patron';
+    const awb = order.awbNumber || order.shipment?.awb || '';
+    const trackingUrl =
+      order.trackingUrl ||
+      order.shipment?.trackingUrl ||
+      (awb ? `https://www.delhivery.com/track/package/${awb}` : '');
+    const senderEmail = (process.env.SMTP_USER || 'senseinindia2024@gmail.com').trim();
+
+    let subject = `Order Update (${orderNumber}) — SENSEIN PROFESSIONAL`;
+    let headline = `Your order ${orderNumber} status is updated`;
+    let detailHtml = '';
+
+    if (newStatus === 'SHIPPED') {
+      subject = `Dispatched: Order ${orderNumber} is on the way — SENSEIN PROFESSIONAL`;
+      headline = `Your Order Has Been Dispatched`;
+      detailHtml = `
+        <p>Great news! Your order <strong>${orderNumber}</strong> has been handed over to <strong>${order.carrier || 'Delhivery Express Priority'}</strong>.</p>
+        ${awb ? `<p><strong>Tracking ID (AWB):</strong> <code style="background:#FAF7F5;padding:3px 8px;border:1px solid #EAE5E0;border-radius:4px;">${awb}</code></p>` : ''}
+        ${trackingUrl ? `<p><a href="${trackingUrl}" style="display:inline-block;padding:10px 18px;background:#5A3859;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:bold;">Track Package Live</a></p>` : ''}
+      `;
+    } else if (newStatus === 'DELIVERED') {
+      subject = `Delivered: Order ${orderNumber} — SENSEIN PROFESSIONAL`;
+      headline = `Your Order Has Been Delivered`;
+      detailHtml = `
+        <p>Your order <strong>${orderNumber}</strong> has been delivered${awb ? ` (AWB: <strong>${awb}</strong>)` : ''}. We hope you enjoy your SENSEIN PROFESSIONAL formulations!</p>
+        <p>Need assistance? Reply to <a href="mailto:senseinindia2024@gmail.com">senseinindia2024@gmail.com</a> or call <strong>1800 891 0710</strong>.</p>
+      `;
+    } else if (newStatus === 'CANCELLED') {
+      subject = `Order Cancelled (${orderNumber}) — SENSEIN PROFESSIONAL`;
+      headline = `Order Cancellation Confirmation`;
+      const isPaid = String(order.paymentStatus || '').toUpperCase() === 'PAID';
+      detailHtml = `
+        <p>Your order <strong>${orderNumber}</strong> has been marked as <strong>Cancelled</strong>.</p>
+        ${isPaid ? `<p>Since this was a prepaid order of <strong>₹${Number(order.total || 0).toLocaleString('en-IN')}</strong>, any eligible refund will be credited back to your original payment method within <strong>5–7 business days</strong>.</p>` : ''}
+        <p>Questions? Contact us at <a href="mailto:senseinindia2024@gmail.com">senseinindia2024@gmail.com</a> or <strong>1800 891 0710</strong>.</p>
+      `;
+    }
+
+    try {
+      await transporter.sendMail({
+        from: `"SENSEIN PROFESSIONAL" <${senderEmail}>`,
+        to: recipientEmail,
+        subject,
+        html: `
+          <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #EAE5E0;border-radius:8px;color:#1A1A1A;">
+            <p style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#5A3859;font-weight:bold;margin:0 0 8px;">SENSEIN PROFESSIONAL</p>
+            <h2 style="margin:0 0 12px;color:#1A1A1A;">${headline}</h2>
+            <p>Dear ${customerName},</p>
+            ${detailHtml}
+            <hr style="border:none;border-top:1px solid #EAE5E0;margin:20px 0;" />
+            <p style="font-size:12px;color:#666;">Olive Enterprises / Sitaram Cosmetics • Mota Varachha, Surat, Gujarat – 394101</p>
+          </div>
+        `,
+      });
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Failed sending order status email for ${orderNumber}: ${err.message}`);
+      return false;
+    }
+  }
+
   async updateStatus(idOrNumber: string, status: string): Promise<any> {
     const isObjectId = idOrNumber.match(/^[0-9a-fA-F]{24}$/);
     const query: any = { $or: [{ orderNumber: idOrNumber }] };
     if (isObjectId) query.$or.push({ _id: idOrNumber });
 
     const normalizedStatus = status.trim().toUpperCase();
-    const updated = await this.orderModel.findOneAndUpdate(
-      query,
-      { orderStatus: normalizedStatus },
-      { new: true },
-    ).lean();
+    const existingDb: any = await this.orderModel.findOne(query).lean().catch(() => null);
+    const existing = existingDb || this.ordersStore.get(idOrNumber);
+
+    if (!existing) {
+      throw new NotFoundException(`Order not found: ${idOrNumber}`);
+    }
+
+    const actions: string[] = [];
+    const existingAwb = existing.awbNumber || existing.shipment?.awb || '';
+
+    // Execute real workflow actions corresponding to status transition
+    if (normalizedStatus === 'SHIPPED') {
+      if (!existingAwb && existing.customer?.pincode) {
+        const isCod = (existing.paymentMethod || '').toLowerCase().includes('cod');
+        const shipRes = await this.shippingService.createShipment(
+          {
+            orderNumber: existing.orderNumber || idOrNumber,
+            customerName: existing.customer?.name || 'Patron',
+            address: existing.customer?.address || 'Customer Delivery Address',
+            pincode: existing.customer.pincode,
+            city: existing.customer?.city || 'India',
+            state: existing.customer?.state || 'India',
+            phone: existing.customer?.phone || '9811022334',
+            totalAmount: existing.total || 0,
+            paymentMode: isCod ? 'COD' : 'Prepaid',
+            codAmount: isCod ? existing.total || 0 : 0,
+            items: existing.items || [],
+          },
+          true,
+        );
+        if (shipRes?.success && shipRes.waybill) {
+          existing.awbNumber = shipRes.waybill;
+          existing.trackingUrl = shipRes.trackingUrl;
+          actions.push(`AWB ${shipRes.waybill} generated`);
+        } else if (shipRes?.error) {
+          actions.push(`Delhivery AWB skipped (${shipRes.error})`);
+        }
+      } else if (existingAwb) {
+        actions.push(`AWB ${existingAwb} active`);
+      }
+
+      const emailed = await this.sendOrderStatusEmail(existing, 'SHIPPED');
+      actions.push(emailed ? 'Dispatch email sent' : 'Dispatch status saved');
+    } else if (normalizedStatus === 'DELIVERED') {
+      const emailed = await this.sendOrderStatusEmail(existing, 'DELIVERED');
+      actions.push(emailed ? 'Delivery email sent' : 'Marked Delivered');
+    } else if (normalizedStatus === 'CANCELLED') {
+      const prevStatus = String(existing.orderStatus || '').toUpperCase();
+      if (existingAwb && prevStatus !== 'DELIVERED') {
+        const cancelRes = await this.shippingService.cancelShipment(existingAwb);
+        actions.push(cancelRes.message);
+      }
+      const emailed = await this.sendOrderStatusEmail(existing, 'CANCELLED');
+      if (emailed) actions.push('Cancellation email sent');
+    }
+
+    const updateSet: Record<string, any> = { orderStatus: normalizedStatus };
+    if (existing.shipment && (normalizedStatus === 'DELIVERED' || normalizedStatus === 'CANCELLED')) {
+      updateSet['shipment.status'] =
+        normalizedStatus === 'DELIVERED' ? 'Delivered' : 'Cancelled';
+      updateSet['shipment.lastSyncedAt'] = new Date();
+    }
+
+    const updated = await this.orderModel
+      .findOneAndUpdate(query, { $set: updateSet }, { new: true })
+      .lean();
+
+    const actionMessage =
+      actions.length > 0
+        ? `Order ${existing.orderNumber || idOrNumber} -> ${normalizedStatus} (${actions.join(' • ')})`
+        : `Order ${existing.orderNumber || idOrNumber} updated to ${normalizedStatus}`;
 
     if (updated) {
-      this.logger.log(`Order status updated in MongoDB Atlas: ${idOrNumber} -> ${normalizedStatus}`);
+      this.logger.log(`Order status updated in MongoDB Atlas: ${actionMessage}`);
       return {
         ...updated,
         id: (updated as any)._id?.toString() || (updated as any).orderNumber,
+        actionMessage,
       };
     }
 
-    // Check memory store
+    // Fallback: update memory store
     const local = this.ordersStore.get(idOrNumber);
     if (local) {
       local.orderStatus = normalizedStatus as any;
+      if (existing.awbNumber) local.awbNumber = existing.awbNumber;
+      if (existing.trackingUrl) local.trackingUrl = existing.trackingUrl;
       this.ordersStore.set(idOrNumber, local);
-      return local;
+      return { ...local, actionMessage };
     }
 
     throw new NotFoundException(`Order not found: ${idOrNumber}`);

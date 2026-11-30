@@ -1,10 +1,26 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Package, ExternalLink, ChevronRight, Truck, CheckCircle2, Copy, Check, Clock, ShieldCheck, X, Loader2, MapPin, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Package, ExternalLink, Truck, CheckCircle2, Copy, Check, X, Loader2, MapPin, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { fetchUserOrders, fetchOrderShipmentApi } from '@/lib/api';
+
+const resolveOrderAwb = (order: any): string =>
+  (order?.awbNumber || order?.shipment?.awb || '').toString().trim();
+
+const formatScanTime = (value?: string): string => {
+  if (!value) return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 export default function OrdersPage() {
   const { user } = useAuthStore();
@@ -15,26 +31,28 @@ export default function OrdersPage() {
   const [trackingData, setTrackingData] = useState<any | null>(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [copiedAWB, setCopiedAWB] = useState<string | null>(null);
+  const autoTrackOpenedRef = useRef(false);
+
+  const loadOrders = useCallback(async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const userIdentifier = user.email || user.id;
+      const data = await fetchUserOrders(userIdentifier);
+      setOrders(data || []);
+    } catch (err) {
+      console.error('Failed to load user orders:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
 
   useEffect(() => {
-    async function loadOrders() {
-      if (!user) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      try {
-        const userIdentifier = user.email || user.id;
-        const data = await fetchUserOrders(userIdentifier);
-        setOrders(data || []);
-      } catch (err) {
-        console.error('Failed to load user orders:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
     loadOrders();
-  }, [user]);
+  }, [loadOrders]);
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -42,27 +60,93 @@ export default function OrdersPage() {
     setTimeout(() => setCopiedAWB(null), 2000);
   };
 
-  const handleOpenTracking = async (order: any) => {
+  const handleOpenTracking = useCallback(async (order: any) => {
     setSelectedTracking(order);
     setTrackingLoading(true);
     setTrackingData(null);
     try {
       const ship = await fetchOrderShipmentApi(order.orderNumber || order.id);
-      setTrackingData(ship);
+      if (ship) {
+        setTrackingData(ship);
+        if (ship.awb) {
+          const syncedFields = {
+            awbNumber: ship.awb,
+            trackingUrl:
+              ship.trackingUrl || `https://www.delhivery.com/track/package/${ship.awb}`,
+            carrier: ship.courier || order.carrier || 'Delhivery Express Priority',
+            shipment: {
+              ...(order.shipment || {}),
+              awb: ship.awb,
+              status: ship.status,
+              currentLocation: ship.currentLocation,
+              estimatedDelivery: ship.estimatedDelivery,
+              trackingUrl: ship.trackingUrl,
+              events: ship.events || [],
+            },
+          };
+          setSelectedTracking((prev: any) =>
+            prev ? { ...prev, ...syncedFields } : prev,
+          );
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.orderNumber === order.orderNumber || o.id === order.id
+                ? { ...o, ...syncedFields }
+                : o,
+            ),
+          );
+        }
+      }
     } catch (e) {
       console.warn('Tracking fetch error:', e);
     } finally {
       setTrackingLoading(false);
     }
-  };
+  }, []);
+
+  // Auto-open tracking modal if navigated with ?track=ORDER_NUMBER
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      loading ||
+      autoTrackOpenedRef.current ||
+      orders.length === 0
+    ) {
+      return;
+    }
+    const trackOrderNumber = new URLSearchParams(window.location.search).get('track');
+    if (!trackOrderNumber) return;
+
+    const matched = orders.find(
+      (o) =>
+        o.orderNumber === trackOrderNumber ||
+        o.id === trackOrderNumber ||
+        resolveOrderAwb(o) === trackOrderNumber,
+    );
+    if (matched) {
+      autoTrackOpenedRef.current = true;
+      handleOpenTracking(matched);
+      window.history.replaceState({}, '', '/dashboard/orders');
+    }
+  }, [loading, orders, handleOpenTracking]);
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-display font-bold text-charcoal tracking-tight">Order History</h1>
-        <p className="text-sm text-charcoal-muted mt-1">
-          Live orders synchronized directly from SENSEIN secure database.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-display font-bold text-charcoal tracking-tight">Order History</h1>
+          <p className="text-sm text-charcoal-muted mt-1">
+            Live orders synchronized directly from SENSEIN secure database.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadOrders}
+          disabled={loading}
+          className="self-start sm:self-auto px-3.5 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg inline-flex items-center gap-2 shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 text-plum ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh Tracking</span>
+        </button>
       </div>
 
       {loading ? (
@@ -96,6 +180,11 @@ export default function OrdersPage() {
       ) : (
         <div className="space-y-4 sm:space-y-6">
           {orders.map((order) => {
+            const orderAwb = resolveOrderAwb(order);
+            const trackingPortalUrl =
+              order.trackingUrl ||
+              order.shipment?.trackingUrl ||
+              (orderAwb ? `https://www.delhivery.com/track/package/${orderAwb}` : '');
             const dateStr = order.createdAt
               ? new Date(order.createdAt).toLocaleDateString('en-IN', {
                   day: 'numeric',
@@ -163,23 +252,42 @@ export default function OrdersPage() {
                       </span>
                     </div>
 
-                    {order.awbNumber && (
-                      <div className="flex items-center gap-2 text-xs text-charcoal-muted">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider">Airway Bill (AWB):</span>
-                        <code className="font-mono bg-alabaster px-2 py-0.5 rounded border border-border text-charcoal font-bold">
-                          {order.awbNumber}
+                    {orderAwb ? (
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-charcoal-muted">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider">Tracking ID (AWB):</span>
+                        <code className="font-mono bg-alabaster px-2.5 py-0.5 rounded border border-border text-charcoal font-bold">
+                          {orderAwb}
                         </code>
                         <button
-                          onClick={() => copyToClipboard(order.awbNumber)}
-                          className="p-1 hover:text-plum transition"
-                          title="Copy AWB Tracking Number"
+                          type="button"
+                          onClick={() => copyToClipboard(orderAwb)}
+                          className="p-1 hover:text-plum transition cursor-pointer"
+                          title="Copy Tracking ID"
                         >
-                          {copiedAWB === order.awbNumber ? (
+                          {copiedAWB === orderAwb ? (
                             <Check className="w-3.5 h-3.5 text-emerald-600" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
                         </button>
+                        {trackingPortalUrl && (
+                          <a
+                            href={trackingPortalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-plum hover:underline"
+                          >
+                            <span>Delhivery</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs text-charcoal-muted">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider">Tracking ID (AWB):</span>
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#FAF7F5] border border-border text-charcoal-subtle">
+                          Pending Dispatch Allocation
+                        </span>
                       </div>
                     )}
                   </div>
@@ -233,7 +341,10 @@ export default function OrdersPage() {
                       <p>
                         {order.customer.name} • {order.customer.address}, {order.customer.city} - {order.customer.pincode}
                       </p>
-                      <p>Carrier: {order.carrier || 'Delhivery Express Priority'}</p>
+                      <p>
+                        Carrier: {order.carrier || 'Delhivery Express Priority'}
+                        {orderAwb ? ` • Tracking ID: ${orderAwb}` : ''}
+                      </p>
                     </div>
                   )}
 
@@ -260,15 +371,39 @@ export default function OrdersPage() {
       )}
 
       {/* TRACKING MODAL */}
-      {selectedTracking && (
+      {selectedTracking && (() => {
+        const modalAwb = trackingData?.awb || resolveOrderAwb(selectedTracking);
+        const modalTrackingUrl =
+          trackingData?.trackingUrl ||
+          selectedTracking.trackingUrl ||
+          selectedTracking.shipment?.trackingUrl ||
+          (modalAwb ? `https://www.delhivery.com/track/package/${modalAwb}` : '');
+
+        return (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white max-w-lg w-full rounded-xl border border-border shadow-luxury overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             <div className="p-6 border-b border-border flex items-center justify-between bg-[#FAF7F5]">
               <div>
                 <h3 className="font-sans font-bold text-lg text-charcoal">Airway Bill Tracking</h3>
-                <p className="text-xs text-charcoal-muted font-mono">
-                  {selectedTracking.awbNumber || trackingData?.awb || 'Pending Allocation'}
-                </p>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <p className="text-xs text-charcoal-muted font-mono">
+                    {modalAwb ? `Tracking ID: ${modalAwb}` : 'Pending Allocation'}
+                  </p>
+                  {modalAwb && (
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(modalAwb)}
+                      className="p-0.5 text-charcoal-muted hover:text-plum transition cursor-pointer"
+                      title="Copy Tracking ID"
+                    >
+                      {copiedAWB === modalAwb ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
               <button
                 onClick={() => {
@@ -334,7 +469,7 @@ export default function OrdersPage() {
                             <div className="flex-1">
                               <p className="font-semibold text-charcoal text-[11px]">{ev.status}</p>
                               <p className="text-[10px] text-charcoal-muted mt-0.5">
-                                {ev.timestamp || ev.time} {ev.location ? `• ${ev.location}` : ''}
+                                {formatScanTime(ev.timestamp || ev.time)} {ev.location ? `• ${ev.location}` : ''}
                               </p>
                             </div>
                           </div>
@@ -343,7 +478,7 @@ export default function OrdersPage() {
                     ) : (
                       <div className="p-3 bg-[#FAF7F5] rounded-lg border border-border text-xs text-charcoal-muted text-center">
                         <p className="font-medium text-charcoal">
-                          {selectedTracking.awbNumber
+                          {modalAwb
                             ? 'Shipment created. Tracking updates will appear after the first scan.'
                             : 'Shipment tracking is not available yet. We are preparing your order for dispatch.'}
                         </p>
@@ -354,9 +489,9 @@ export default function OrdersPage() {
               )}
 
               <div className="pt-3 border-t border-border flex items-center justify-between">
-                {selectedTracking.awbNumber ? (
+                {modalAwb && modalTrackingUrl ? (
                   <a
-                    href={`https://www.delhivery.com/track/package/${selectedTracking.awbNumber}`}
+                    href={modalTrackingUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-xs text-plum hover:text-plum-hover font-semibold flex items-center gap-1.5"
@@ -380,7 +515,8 @@ export default function OrdersPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* INVOICE MODAL */}
       {selectedInvoice && (
@@ -412,6 +548,12 @@ export default function OrdersPage() {
                       year: 'numeric',
                     })}
                   </span>
+                  {resolveOrderAwb(selectedInvoice) && (
+                    <>
+                      <span className="text-charcoal-muted text-[11px] block mt-2">Tracking ID (AWB):</span>
+                      <strong className="font-mono text-charcoal">{resolveOrderAwb(selectedInvoice)}</strong>
+                    </>
+                  )}
                 </div>
                 <div>
                   <span className="text-charcoal-muted text-[11px] block">Billed To:</span>

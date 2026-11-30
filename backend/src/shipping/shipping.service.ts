@@ -189,7 +189,10 @@ export class ShippingService implements OnModuleInit {
   /**
    * Create Shipment / Generate Waybill (AWB) with Delhivery API
    */
-  async createShipment(payload: DelhiveryShipmentPayload): Promise<any> {
+  async createShipment(
+    payload: DelhiveryShipmentPayload,
+    markShipped: boolean = true,
+  ): Promise<any> {
     const isCod = (payload.paymentMode || '').toUpperCase() === 'COD';
     const payment_mode = isCod ? 'COD' : 'Prepaid';
     const cod_amount = isCod ? String(payload.codAmount ?? payload.totalAmount) : '0';
@@ -293,7 +296,7 @@ export class ShippingService implements OnModuleInit {
         // Real AWB successfully allocated by Delhivery
         this.logger.log(`Delhivery live AWB allocated for order ${payload.orderNumber}: ${liveWaybill}`);
         const trackingUrl = `https://www.delhivery.com/track/package/${liveWaybill}`;
-        await this.syncOrderAwb(payload.orderNumber, liveWaybill);
+        await this.syncOrderAwb(payload.orderNumber, liveWaybill, markShipped);
 
         return {
           success: true,
@@ -372,6 +375,12 @@ export class ShippingService implements OnModuleInit {
 
           const trackingUrl = `https://www.delhivery.com/track/package/${pkg.AWB || cleanAwb}`;
           const normalizedStatus = pkg.Status?.Status || 'In Transit';
+          const lowerStatus = normalizedStatus.toLowerCase();
+          const mappedOrderStatus = lowerStatus.includes('deliver')
+            ? 'DELIVERED'
+            : lowerStatus.includes('cancel') || lowerStatus.includes('rto')
+              ? 'CANCELLED'
+              : 'SHIPPED';
 
           // Asynchronously synchronize real Delhivery status to MongoDB
           this.orderModel.findOneAndUpdate(
@@ -389,7 +398,7 @@ export class ShippingService implements OnModuleInit {
                 lastSyncedAt: new Date(),
                 events,
               },
-              ...(normalizedStatus ? { orderStatus: normalizedStatus.toUpperCase() } : {}),
+              orderStatus: mappedOrderStatus,
             },
           ).catch((e) => this.logger.warn(`Could not sync Delhivery tracking to MongoDB: ${e.message}`));
 
@@ -455,6 +464,65 @@ export class ShippingService implements OnModuleInit {
   }
 
   /**
+   * Cancel an active Delhivery shipment by Waybill / AWB before pickup/delivery
+   */
+  async cancelShipment(
+    awbOrWaybill: string,
+  ): Promise<{ success: boolean; message: string; raw?: any }> {
+    const cleanAwb = (awbOrWaybill || '').trim();
+    if (!cleanAwb) {
+      return { success: false, message: 'No AWB present to cancel with Delhivery.' };
+    }
+
+    if (!this.apiToken) {
+      return {
+        success: false,
+        message: 'Delhivery API token not configured; cancelled in store database only.',
+      };
+    }
+
+    try {
+      const url = `${this.baseUrl}/api/p/edit`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${this.apiToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          waybill: cleanAwb,
+          cancellation: 'true',
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (res.ok && (data?.status === true || data?.Status === true || data?.success === true)) {
+        this.logger.log(`Delhivery shipment ${cleanAwb} cancelled via /api/p/edit.`);
+        return {
+          success: true,
+          message: `Delhivery shipment ${cleanAwb} cancelled.`,
+          raw: data,
+        };
+      }
+
+      const reason = data?.rmk || data?.error || data?.message || `Delhivery HTTP ${res.status}`;
+      this.logger.warn(`Delhivery cancellation notice for ${cleanAwb}: ${reason}`);
+      return {
+        success: false,
+        message: `Delhivery notice: ${reason}`,
+        raw: data,
+      };
+    } catch (err: any) {
+      this.logger.warn(`Delhivery cancelShipment network error for ${cleanAwb}: ${err.message}`);
+      return {
+        success: false,
+        message: `Delhivery cancellation unreachable: ${err.message}`,
+      };
+    }
+  }
+
+  /**
    * Request Pickup Dispatch from Delhivery
    */
   async requestPickup(pickupDate?: string, expectedCount: number = 5) {
@@ -517,7 +585,11 @@ export class ShippingService implements OnModuleInit {
   /**
    * Internal helper: Sync AWB and Carrier to MongoDB Atlas order
    */
-  private async syncOrderAwb(orderNumber: string, awb: string) {
+  private async syncOrderAwb(
+    orderNumber: string,
+    awb: string,
+    markShipped: boolean = true,
+  ) {
     try {
       const trackingUrl = `https://www.delhivery.com/track/package/${awb}`;
       const query: any = { $or: [{ orderNumber }, { id: orderNumber }] };
@@ -525,31 +597,32 @@ export class ShippingService implements OnModuleInit {
         query.$or.push({ _id: orderNumber });
       }
 
-      await this.orderModel.findOneAndUpdate(
-        query,
-        {
-          awbNumber: awb,
-          carrier: 'Delhivery Express Priority',
-          orderStatus: 'SHIPPED',
+      const updateFields: Record<string, any> = {
+        awbNumber: awb,
+        carrier: 'Delhivery Express Priority',
+        trackingUrl,
+        shipment: {
+          provider: 'Delhivery',
+          awb,
+          status: 'Shipment Created',
+          currentLocation: 'Origin Logistics Facility',
           trackingUrl,
-          shipment: {
-            provider: 'Delhivery',
-            awb,
-            status: 'Shipment Created',
-            currentLocation: 'Origin Logistics Facility',
-            trackingUrl,
-            lastSyncedAt: new Date(),
-            events: [
-              {
-                status: 'Shipment Created',
-                description: 'Official Delhivery Waybill Manifested',
-                location: this.pickupLocation,
-                timestamp: new Date().toISOString(),
-              },
-            ],
-          },
+          lastSyncedAt: new Date(),
+          events: [
+            {
+              status: 'Shipment Created',
+              description: 'Official Delhivery Waybill Manifested',
+              location: this.pickupLocation,
+              timestamp: new Date().toISOString(),
+            },
+          ],
         },
-      );
+      };
+      if (markShipped) {
+        updateFields.orderStatus = 'SHIPPED';
+      }
+
+      await this.orderModel.findOneAndUpdate(query, updateFields);
     } catch (e: any) {
       this.logger.warn(`Could not sync AWB to MongoDB order: ${e.message}`);
     }

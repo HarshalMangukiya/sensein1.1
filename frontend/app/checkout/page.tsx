@@ -17,6 +17,9 @@ import {
   UserCheck,
   LogIn,
   AlertCircle,
+  Copy,
+  Check,
+  ExternalLink,
 } from 'lucide-react';
 import { useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
@@ -86,6 +89,7 @@ export default function CheckoutPage() {
   const [verifyingReturn, setVerifyingReturn] = useState(false);
   const [pincodeLoading, setPincodeLoading] = useState(false);
   const [orderConfirmed, setOrderConfirmed] = useState<any | null>(null);
+  const [copiedTrackingId, setCopiedTrackingId] = useState(false);
   const [inputCoupon, setInputCoupon] = useState('');
   const returnHandledRef = useRef(false);
 
@@ -331,6 +335,12 @@ export default function CheckoutPage() {
   // ORDER SUCCESS CONFIRMATION SCREEN
   if (orderConfirmed) {
     const isCod = (orderConfirmed.paymentMethod || '').toLowerCase() === 'cod';
+    const trackingId =
+      orderConfirmed.awbNumber || orderConfirmed.shipment?.awb || '';
+    const courierTrackingUrl =
+      orderConfirmed.trackingUrl ||
+      (trackingId ? `https://www.delhivery.com/track/package/${trackingId}` : '');
+
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center">
         <div className="w-20 h-20 rounded-full bg-emerald-light flex items-center justify-center mx-auto mb-6 text-emerald">
@@ -349,14 +359,40 @@ export default function CheckoutPage() {
         </p>
 
         <div className="my-8 p-6 bg-white border border-border rounded-sm text-left space-y-4 shadow-xs">
-          <div className="flex justify-between items-center pb-4 border-b border-border">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pb-4 border-b border-border">
             <div>
               <span className="text-[11px] text-charcoal-muted uppercase tracking-wider block">Order Reference</span>
               <strong className="font-mono text-base text-plum font-bold">{orderConfirmed.orderNumber}</strong>
             </div>
-            <div className="text-right">
-              <span className="text-[11px] text-charcoal-muted uppercase tracking-wider block">Airway Bill (AWB)</span>
-              <strong className="font-mono text-sm text-charcoal">{orderConfirmed.awbNumber || 'Assigned upon dispatch'}</strong>
+            <div className="sm:text-right">
+              <span className="text-[11px] text-charcoal-muted uppercase tracking-wider block">Tracking ID (AWB)</span>
+              {trackingId ? (
+                <div className="inline-flex items-center gap-2 mt-0.5">
+                  <strong className="font-mono text-sm text-charcoal bg-[#FAF7F5] px-2.5 py-1 rounded border border-border">
+                    {trackingId}
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(trackingId);
+                      setCopiedTrackingId(true);
+                      setTimeout(() => setCopiedTrackingId(false), 2000);
+                    }}
+                    className="p-1.5 rounded border border-border hover:border-plum text-charcoal-muted hover:text-plum transition cursor-pointer"
+                    title="Copy Tracking ID"
+                  >
+                    {copiedTrackingId ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <strong className="font-mono text-xs text-charcoal-muted">
+                  Preparing dispatch (check My Orders shortly)
+                </strong>
+              )}
             </div>
           </div>
 
@@ -376,12 +412,31 @@ export default function CheckoutPage() {
           </div>
         </div>
 
-        <Link
-          href="/shop"
-          className="inline-block px-8 py-3.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-semibold rounded-sm transition"
-        >
-          Continue Exploring
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Link
+            href={`/dashboard/orders?track=${encodeURIComponent(orderConfirmed.orderNumber)}`}
+            className="inline-flex items-center gap-2 px-7 py-3.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-semibold rounded-sm transition"
+          >
+            <Truck className="w-4 h-4" /> Track Your Order
+          </Link>
+          {courierTrackingUrl && (
+            <a
+              href={courierTrackingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-6 py-3.5 bg-white border border-plum text-plum hover:bg-plum/5 text-xs uppercase tracking-widest font-semibold rounded-sm transition"
+            >
+              <span>Delhivery Live</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+          <Link
+            href="/shop"
+            className="inline-block px-7 py-3.5 bg-white border border-border hover:border-charcoal text-charcoal text-xs uppercase tracking-widest font-semibold rounded-sm transition"
+          >
+            Continue Exploring
+          </Link>
+        </div>
       </div>
     );
   }
