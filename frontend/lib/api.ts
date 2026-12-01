@@ -331,13 +331,13 @@ export const DEFAULT_SHOWCASE_CONFIG: ShowcaseConfig = {
 
 export const DEFAULT_BEFORE_AFTER_CONFIG: BeforeAfterConfig = {
   title: "DIGITS DON'T LIE",
-  stat1Value: '98%',
-  stat1Label: 'Frizz Control Index',
-  stat2Value: '+140%',
-  stat2Label: 'Mirror Gloss Radiance',
-  stat3Value: '24h',
-  stat3Label: 'Humidity Shield Hold',
-  disclaimer: '*based on Independent Clinical Studies, 2026',
+  stat1Value: '15k+',
+  stat1Label: 'Happy Customers',
+  stat2Value: '20k+',
+  stat2Label: 'Products Delivered',
+  stat3Value: '100%',
+  stat3Label: 'Quality Assured',
+  disclaimer: '*based on Verified Brand Milestones & Customer Records, 2026',
   items: [
     {
       id: 'frizz-defense',
@@ -518,6 +518,24 @@ export async function updateAnnouncementBarConfigApi(config: AnnouncementBarConf
   return config;
 }
 
+function migrateLegacyBeforeAfterStats(raw: BeforeAfterConfig): BeforeAfterConfig {
+  if (raw.stat1Value === '98%' && raw.stat1Label === 'Frizz Control Index') {
+    return {
+      ...raw,
+      stat1Value: DEFAULT_BEFORE_AFTER_CONFIG.stat1Value,
+      stat1Label: DEFAULT_BEFORE_AFTER_CONFIG.stat1Label,
+      stat2Value: DEFAULT_BEFORE_AFTER_CONFIG.stat2Value,
+      stat2Label: DEFAULT_BEFORE_AFTER_CONFIG.stat2Label,
+      stat3Value: DEFAULT_BEFORE_AFTER_CONFIG.stat3Value,
+      stat3Label: DEFAULT_BEFORE_AFTER_CONFIG.stat3Label,
+      ...(raw.disclaimer === '*based on Independent Clinical Studies, 2026'
+        ? { disclaimer: DEFAULT_BEFORE_AFTER_CONFIG.disclaimer }
+        : {}),
+    };
+  }
+  return raw;
+}
+
 export function getBeforeAfterFromStorage(): BeforeAfterConfig {
   if (typeof window === 'undefined') return DEFAULT_BEFORE_AFTER_CONFIG;
   try {
@@ -525,7 +543,7 @@ export function getBeforeAfterFromStorage(): BeforeAfterConfig {
     if (!raw) return DEFAULT_BEFORE_AFTER_CONFIG;
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
-      return { ...DEFAULT_BEFORE_AFTER_CONFIG, ...parsed };
+      return migrateLegacyBeforeAfterStats({ ...DEFAULT_BEFORE_AFTER_CONFIG, ...parsed });
     }
     return DEFAULT_BEFORE_AFTER_CONFIG;
   } catch (e) {
@@ -557,7 +575,7 @@ export async function fetchBeforeAfterConfig(): Promise<BeforeAfterConfig> {
     if (res.ok) {
       const data = await res.json();
       if (data && Array.isArray(data.items) && data.items.length > 0) {
-        const merged: BeforeAfterConfig = {
+        const merged: BeforeAfterConfig = migrateLegacyBeforeAfterStats({
           title: data.title || DEFAULT_BEFORE_AFTER_CONFIG.title,
           stat1Value: data.stat1Value || DEFAULT_BEFORE_AFTER_CONFIG.stat1Value,
           stat1Label: data.stat1Label || DEFAULT_BEFORE_AFTER_CONFIG.stat1Label,
@@ -568,7 +586,7 @@ export async function fetchBeforeAfterConfig(): Promise<BeforeAfterConfig> {
           disclaimer: data.disclaimer || DEFAULT_BEFORE_AFTER_CONFIG.disclaimer,
           items: data.items,
           isActive: data.isActive !== undefined ? data.isActive : true,
-        };
+        });
         saveBeforeAfterToStorage(merged);
         return merged;
       }

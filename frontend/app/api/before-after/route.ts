@@ -24,13 +24,13 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     title: "DIGITS DON'T LIE",
-    stat1Value: '98%',
-    stat1Label: 'Frizz Control Index',
-    stat2Value: '+140%',
-    stat2Label: 'Mirror Gloss Radiance',
-    stat3Value: '24h',
-    stat3Label: 'Humidity Shield Hold',
-    disclaimer: '*based on Independent Clinical Studies, 2026',
+    stat1Value: '15k+',
+    stat1Label: 'Happy Customers',
+    stat2Value: '20k+',
+    stat2Label: 'Products Delivered',
+    stat3Value: '100%',
+    stat3Label: 'Quality Assured',
+    disclaimer: '*based on Verified Brand Milestones & Customer Records, 2026',
     items: [
       {
         id: 'frizz-defense',

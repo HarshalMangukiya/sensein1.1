@@ -28,22 +28,22 @@ export class BeforeAfter {
   @Prop({ default: "DIGITS DON'T LIE" })
   title: string;
 
-  @Prop({ default: '98%' })
+  @Prop({ default: '15k+' })
   stat1Value: string;
 
-  @Prop({ default: 'Frizz Control Index' })
+  @Prop({ default: 'Happy Customers' })
   stat1Label: string;
 
-  @Prop({ default: '+140%' })
+  @Prop({ default: '20k+' })
   stat2Value: string;
 
-  @Prop({ default: 'Mirror Gloss Radiance' })
+  @Prop({ default: 'Products Delivered' })
   stat2Label: string;
 
-  @Prop({ default: '24h' })
+  @Prop({ default: '100%' })
   stat3Value: string;
 
-  @Prop({ default: 'Humidity Shield Hold' })
+  @Prop({ default: 'Quality Assured' })
   stat3Label: string;
 
   @Prop({ default: '*based on Independent Clinical Studies, 2026' })

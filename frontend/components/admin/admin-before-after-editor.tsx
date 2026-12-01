@@ -713,7 +713,7 @@ export function AdminBeforeAfterEditor({ setToast }: AdminBeforeAfterEditorProps
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, stat1Value: e.target.value }))
                   }
-                  placeholder="98%"
+                  placeholder="15k+"
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-stone-50 border border-border rounded text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
                 />
                 <input
@@ -722,7 +722,7 @@ export function AdminBeforeAfterEditor({ setToast }: AdminBeforeAfterEditorProps
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, stat1Label: e.target.value }))
                   }
-                  placeholder="Frizz Control Index"
+                  placeholder="Happy Customers"
                   className="w-full px-2.5 py-1.5 text-[11px] bg-stone-50 border border-border rounded text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
                 />
               </div>
@@ -738,7 +738,7 @@ export function AdminBeforeAfterEditor({ setToast }: AdminBeforeAfterEditorProps
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, stat2Value: e.target.value }))
                   }
-                  placeholder="+140%"
+                  placeholder="20k+"
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-stone-50 border border-border rounded text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
                 />
                 <input
@@ -747,7 +747,7 @@ export function AdminBeforeAfterEditor({ setToast }: AdminBeforeAfterEditorProps
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, stat2Label: e.target.value }))
                   }
-                  placeholder="Mirror Gloss Radiance"
+                  placeholder="Products Delivered"
                   className="w-full px-2.5 py-1.5 text-[11px] bg-stone-50 border border-border rounded text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
                 />
               </div>
@@ -763,7 +763,7 @@ export function AdminBeforeAfterEditor({ setToast }: AdminBeforeAfterEditorProps
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, stat3Value: e.target.value }))
                   }
-                  placeholder="24h"
+                  placeholder="100%"
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-stone-50 border border-border rounded text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
                 />
                 <input
@@ -772,7 +772,7 @@ export function AdminBeforeAfterEditor({ setToast }: AdminBeforeAfterEditorProps
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, stat3Label: e.target.value }))
                   }
-                  placeholder="Humidity Shield Hold"
+                  placeholder="Quality Assured"
                   className="w-full px-2.5 py-1.5 text-[11px] bg-stone-50 border border-border rounded text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
                 />
               </div>

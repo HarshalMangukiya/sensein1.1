@@ -9,6 +9,115 @@ import {
   fetchBeforeAfterConfig,
 } from '@/lib/api';
 
+function parseStatParts(rawValue: string): {
+  prefix: string;
+  target: number;
+  decimals: number;
+  suffix: string;
+} | null {
+  const clean = String(rawValue || '').trim();
+  const match = clean.match(/^([^0-9.-]*)(-?\d+(?:\.\d+)?)(.*)$/);
+  if (!match) return null;
+  const target = Number(match[2]);
+  if (Number.isNaN(target)) return null;
+  const decimalPart = match[2].split('.')[1];
+  return {
+    prefix: match[1] || '',
+    target,
+    decimals: decimalPart ? decimalPart.length : 0,
+    suffix: match[3] || '',
+  };
+}
+
+function AnimatedStatValue({ value }: { value: string }) {
+  const parts = parseStatParts(value);
+  const containerRef = useRef<HTMLSpanElement | null>(null);
+  const [displayValue, setDisplayValue] = useState<string>(() => {
+    if (!parts) return value;
+    return `${parts.prefix}${(0).toFixed(parts.decimals)}${parts.suffix}`;
+  });
+  const [hasEntered, setHasEntered] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setHasEntered(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEntered(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.25 },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const parsed = parseStatParts(value);
+    if (!parsed) {
+      setDisplayValue(value);
+      return;
+    }
+
+    if (!hasEntered) {
+      setDisplayValue(`${parsed.prefix}${(0).toFixed(parsed.decimals)}${parsed.suffix}`);
+      return;
+    }
+
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setDisplayValue(value);
+      return;
+    }
+
+    let rafId = 0;
+    const durationMs = 1400;
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = parsed.target * eased;
+      const formattedNumber =
+        parsed.decimals > 0
+          ? current.toFixed(parsed.decimals)
+          : String(Math.round(current));
+
+      setDisplayValue(`${parsed.prefix}${formattedNumber}${parsed.suffix}`);
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setDisplayValue(value);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value, hasEntered]);
+
+  return (
+    <span
+      ref={containerRef}
+      className="text-3xl sm:text-4xl font-mono font-black text-charcoal tracking-tight tabular-nums"
+    >
+      {displayValue}
+    </span>
+  );
+}
+
 function BeforeAfterCard({ item }: { item: BeforeAfterItem }) {
   const [sliderPos, setSliderPos] = useState(item.initialPos || 50);
   const [isDragging, setIsDragging] = useState(false);
@@ -222,43 +331,37 @@ export function BeforeAfterSection() {
             DIGITS <span className="italic font-black text-plum">DON'T LIE</span>
           </h2>
 
-          {/* Clinical Proof Statistics Bar */}
+          {/* Proof & Milestone Statistics Bar */}
           <div className="max-w-3xl mx-auto mt-6 sm:mt-8 bg-[#FAF7F5] rounded-2xl border border-border/80 p-5 sm:p-7 shadow-sm">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
               {/* Stat 1 */}
               <div className="flex items-center justify-center gap-3 pt-2 sm:pt-0 sm:px-4">
-                <span className="text-3xl sm:text-4xl font-mono font-black text-charcoal tracking-tight">
-                  {config.stat1Value || '98%'}
-                </span>
-                <span className="text-xs text-charcoal-muted leading-tight text-left max-w-[130px]">
-                  {config.stat1Label || 'Frizz Control Index'}
+                <AnimatedStatValue value={config.stat1Value || '15k+'} />
+                <span className="text-xs font-medium text-charcoal-muted leading-tight text-left max-w-[130px]">
+                  {config.stat1Label || 'Happy Customers'}
                 </span>
               </div>
 
               {/* Stat 2 */}
               <div className="flex items-center justify-center gap-3 pt-4 sm:pt-0 sm:px-4">
-                <span className="text-3xl sm:text-4xl font-mono font-black text-charcoal tracking-tight">
-                  {config.stat2Value || '+140%'}
-                </span>
-                <span className="text-xs text-charcoal-muted leading-tight text-left max-w-[130px]">
-                  {config.stat2Label || 'Mirror Gloss Radiance'}
+                <AnimatedStatValue value={config.stat2Value || '20k+'} />
+                <span className="text-xs font-medium text-charcoal-muted leading-tight text-left max-w-[130px]">
+                  {config.stat2Label || 'Products Delivered'}
                 </span>
               </div>
 
               {/* Stat 3 */}
               <div className="flex items-center justify-center gap-3 pt-4 sm:pt-0 sm:px-4">
-                <span className="text-3xl sm:text-4xl font-mono font-black text-charcoal tracking-tight">
-                  {config.stat3Value || '24h'}
-                </span>
-                <span className="text-xs text-charcoal-muted leading-tight text-left max-w-[130px]">
-                  {config.stat3Label || 'Humidity Shield Hold'}
+                <AnimatedStatValue value={config.stat3Value || '100%'} />
+                <span className="text-xs font-medium text-charcoal-muted leading-tight text-left max-w-[130px]">
+                  {config.stat3Label || 'Quality Assured'}
                 </span>
               </div>
             </div>
           </div>
 
           <p className="text-[11px] text-charcoal-muted/70 text-center mt-2.5 italic">
-            {config.disclaimer || '*based on Independent Clinical Studies, 2026'}
+            {config.disclaimer || '*based on Verified Brand Milestones & Customer Records, 2026'}
           </p>
         </div>
 

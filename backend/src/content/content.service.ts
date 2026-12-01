@@ -175,13 +175,13 @@ export const DEFAULT_SHOWCASE_CONFIG = {
 export const DEFAULT_BEFORE_AFTER_CONFIG = {
   key: 'before-after-section',
   title: "DIGITS DON'T LIE",
-  stat1Value: '98%',
-  stat1Label: 'Frizz Control Index',
-  stat2Value: '+140%',
-  stat2Label: 'Mirror Gloss Radiance',
-  stat3Value: '24h',
-  stat3Label: 'Humidity Shield Hold',
-  disclaimer: '*based on Independent Clinical Studies, 2026',
+  stat1Value: '15k+',
+  stat1Label: 'Happy Customers',
+  stat2Value: '20k+',
+  stat2Label: 'Products Delivered',
+  stat3Value: '100%',
+  stat3Label: 'Quality Assured',
+  disclaimer: '*based on Verified Brand Milestones & Customer Records, 2026',
   items: [
     {
       id: 'frizz-defense',
@@ -267,13 +267,29 @@ export class ContentService implements OnModuleInit {
       this.logger.warn(`Showcase deck initialization notice: ${err.message}`);
     }
 
-    // 3. Seed Before & After transformations section
+    // 3. Seed or migrate Before & After transformations section
     try {
       const existingBeforeAfter = await this.beforeAfterModel.findOne({ key: 'before-after-section' });
       if (!existingBeforeAfter) {
         this.logger.log('Seeding initial Before & After Transformations in MongoDB...');
         await this.beforeAfterModel.create(DEFAULT_BEFORE_AFTER_CONFIG);
       } else {
+        if (
+          existingBeforeAfter.stat1Value === '98%' &&
+          existingBeforeAfter.stat1Label === 'Frizz Control Index'
+        ) {
+          existingBeforeAfter.stat1Value = DEFAULT_BEFORE_AFTER_CONFIG.stat1Value;
+          existingBeforeAfter.stat1Label = DEFAULT_BEFORE_AFTER_CONFIG.stat1Label;
+          existingBeforeAfter.stat2Value = DEFAULT_BEFORE_AFTER_CONFIG.stat2Value;
+          existingBeforeAfter.stat2Label = DEFAULT_BEFORE_AFTER_CONFIG.stat2Label;
+          existingBeforeAfter.stat3Value = DEFAULT_BEFORE_AFTER_CONFIG.stat3Value;
+          existingBeforeAfter.stat3Label = DEFAULT_BEFORE_AFTER_CONFIG.stat3Label;
+          if (existingBeforeAfter.disclaimer === '*based on Independent Clinical Studies, 2026') {
+            existingBeforeAfter.disclaimer = DEFAULT_BEFORE_AFTER_CONFIG.disclaimer;
+          }
+          await existingBeforeAfter.save();
+          this.logger.log('Updated legacy Before & After clinical stats to 15k+/20k+/100% defaults in MongoDB.');
+        }
         this.cachedBeforeAfter = existingBeforeAfter.toObject ? existingBeforeAfter.toObject() : existingBeforeAfter;
       }
     } catch (err: any) {
@@ -565,10 +581,29 @@ export class ContentService implements OnModuleInit {
   // --- BEFORE & AFTER TRANSFORMATIONS ---
   async getBeforeAfter(): Promise<any> {
     try {
-      const found = await this.beforeAfterModel
+      const found: any = await this.beforeAfterModel
         .findOne({ key: 'before-after-section' })
         .lean();
       if (found) {
+        if (found.stat1Value === '98%' && found.stat1Label === 'Frizz Control Index') {
+          const migrated = {
+            ...found,
+            stat1Value: DEFAULT_BEFORE_AFTER_CONFIG.stat1Value,
+            stat1Label: DEFAULT_BEFORE_AFTER_CONFIG.stat1Label,
+            stat2Value: DEFAULT_BEFORE_AFTER_CONFIG.stat2Value,
+            stat2Label: DEFAULT_BEFORE_AFTER_CONFIG.stat2Label,
+            stat3Value: DEFAULT_BEFORE_AFTER_CONFIG.stat3Value,
+            stat3Label: DEFAULT_BEFORE_AFTER_CONFIG.stat3Label,
+            ...(found.disclaimer === '*based on Independent Clinical Studies, 2026'
+              ? { disclaimer: DEFAULT_BEFORE_AFTER_CONFIG.disclaimer }
+              : {}),
+          };
+          this.beforeAfterModel
+            .updateOne({ key: 'before-after-section' }, { $set: migrated })
+            .catch(() => {});
+          this.cachedBeforeAfter = migrated;
+          return migrated;
+        }
         this.cachedBeforeAfter = found as any;
         return found;
       }

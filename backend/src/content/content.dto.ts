@@ -201,22 +201,22 @@ export class UpdateBeforeAfterDto {
   @ApiPropertyOptional({ example: "DIGITS DON'T LIE" })
   title?: string;
 
-  @ApiPropertyOptional({ example: '98%' })
+  @ApiPropertyOptional({ example: '15k+' })
   stat1Value?: string;
 
-  @ApiPropertyOptional({ example: 'Frizz Control Index' })
+  @ApiPropertyOptional({ example: 'Happy Customers' })
   stat1Label?: string;
 
-  @ApiPropertyOptional({ example: '+140%' })
+  @ApiPropertyOptional({ example: '20k+' })
   stat2Value?: string;
 
-  @ApiPropertyOptional({ example: 'Mirror Gloss Radiance' })
+  @ApiPropertyOptional({ example: 'Products Delivered' })
   stat2Label?: string;
 
-  @ApiPropertyOptional({ example: '24h' })
+  @ApiPropertyOptional({ example: '100%' })
   stat3Value?: string;
 
-  @ApiPropertyOptional({ example: 'Humidity Shield Hold' })
+  @ApiPropertyOptional({ example: 'Quality Assured' })
   stat3Label?: string;
 
   @ApiPropertyOptional({ example: '*based on Independent Clinical Studies, 2026' })
