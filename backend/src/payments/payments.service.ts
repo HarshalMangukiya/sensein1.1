@@ -234,7 +234,7 @@ export class PaymentsService {
     return {
       success: true,
       verified: true,
-      message: 'Payment verified successfully. Order confirmed.',
+      message: 'Payment verified successfully. Order received and pending admin confirmation.',
       orderId: cleanOrderId,
       cfOrderId: orderData?.cf_order_id,
       paymentId: cfPaymentId,

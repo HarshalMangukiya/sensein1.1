@@ -1426,7 +1426,7 @@ export async function placeOrder(orderData: any) {
       orderData.paymentMethod === 'cashfree' || orderData.paymentMethod === 'razorpay'
         ? 'PAID'
         : 'PENDING',
-    orderStatus: 'CONFIRMED',
+    orderStatus: 'PENDING_CONFIRMATION',
     carrier: 'Delhivery Express Priority',
     createdAt: new Date().toISOString(),
     freeGifts: orderData.freeGifts || [],
@@ -1559,17 +1559,80 @@ export async function fetchAllOrders(params?: { search?: string; status?: string
 
 export async function updateOrderStatusApi(orderId: string, status: string): Promise<any> {
   try {
-    const res = await fetch(`${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/status`, {
+    let token = getAdminToken();
+    if (!token) {
+      token = await ensureAdminToken();
+    }
+    const normalizedStatus = status.trim().toUpperCase().replace(/\s+/g, '_');
+    const url = `${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/status`;
+    let res = await fetch(url, {
       method: 'PATCH',
       headers: getAdminAuthHeaders(true),
-      body: JSON.stringify({ status: status.toUpperCase() }),
+      body: JSON.stringify({ status: normalizedStatus }),
     });
+
+    if (res.status === 401) {
+      const refreshedToken = await ensureAdminToken();
+      if (refreshedToken) {
+        res = await fetch(url, {
+          method: 'PATCH',
+          headers: {
+            ...getAdminAuthHeaders(true),
+            Authorization: `Bearer ${refreshedToken}`,
+          },
+          body: JSON.stringify({ status: normalizedStatus }),
+        });
+      }
+    }
+
     const data = await res.json();
     if (res.ok) return { success: true, order: data };
     return { success: false, error: data?.message || `Update failed with status ${res.status}` };
   } catch (err: any) {
     console.warn('Failed to update order status in MongoDB:', err);
     return { success: false, error: err.message || 'Network connection failed' };
+  }
+}
+
+export async function generateOrderAwbApi(orderId: string): Promise<any> {
+  try {
+    let token = getAdminToken();
+    if (!token) {
+      token = await ensureAdminToken();
+    }
+
+    const url = `${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/generate-awb`;
+    let res = await fetch(url, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(true),
+    });
+
+    if (res.status === 401) {
+      const refreshedToken = await ensureAdminToken();
+      if (refreshedToken) {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            ...getAdminAuthHeaders(true),
+            Authorization: `Bearer ${refreshedToken}`,
+          },
+        });
+      }
+    }
+
+    const data = await res.json().catch(() => null);
+    if (res.ok && data) return data;
+    return {
+      success: false,
+      error: data?.message || data?.error || `AWB generation failed with HTTP ${res.status}`,
+      ...(data?.order ? { order: data.order } : {}),
+    };
+  } catch (err: any) {
+    console.warn('Failed to generate AWB via backend:', err);
+    return {
+      success: false,
+      error: err?.message || 'Network connection failed while generating AWB',
+    };
   }
 }
 

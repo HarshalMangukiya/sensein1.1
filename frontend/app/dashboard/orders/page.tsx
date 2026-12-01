@@ -6,8 +6,30 @@ import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { fetchUserOrders, fetchOrderShipmentApi } from '@/lib/api';
 
-const resolveOrderAwb = (order: any): string =>
-  (order?.awbNumber || order?.shipment?.awb || '').toString().trim();
+const resolveOrderAwb = (order: any): string => {
+  const awb = (order?.awbNumber || order?.shipment?.awb || '').toString().trim();
+  if (!awb || awb === 'BD-PENDING' || awb.startsWith('PENDING')) return '';
+  return awb;
+};
+
+const formatOrderStatus = (raw?: string): string => {
+  const s = (raw || 'PENDING_CONFIRMATION').toString().trim().toUpperCase().replace(/\s+/g, '_');
+  if (s === 'PENDING_CONFIRMATION' || s === 'PENDING') return 'Pending Confirmation';
+  if (s === 'CONFIRMED') return 'Confirmed';
+  if (s === 'SHIPPED' || s === 'DISPATCHED') return 'Shipped';
+  if (s === 'DELIVERED') return 'Delivered';
+  if (s === 'CANCELLED' || s === 'CANCELED') return 'Cancelled';
+  return raw || 'Pending Confirmation';
+};
+
+const getOrderStatusBadgeClass = (raw?: string): string => {
+  const label = formatOrderStatus(raw);
+  if (label === 'Delivered') return 'bg-emerald-light text-emerald-accent';
+  if (label === 'Shipped') return 'bg-blue-50 text-blue-700';
+  if (label === 'Cancelled') return 'bg-red-50 text-red-700';
+  if (label === 'Confirmed') return 'bg-plum/10 text-plum';
+  return 'bg-amber-50 text-amber-800 border border-amber-200';
+};
 
 const formatScanTime = (value?: string): string => {
   if (!value) return '';
@@ -124,7 +146,9 @@ export default function OrdersPage() {
     );
     if (matched) {
       autoTrackOpenedRef.current = true;
-      handleOpenTracking(matched);
+      if (resolveOrderAwb(matched)) {
+        handleOpenTracking(matched);
+      }
       window.history.replaceState({}, '', '/dashboard/orders');
     }
   }, [loading, orders, handleOpenTracking]);
@@ -245,10 +269,10 @@ export default function OrdersPage() {
                 <div className="p-4 sm:p-6 space-y-4">
                   {/* Status Banner */}
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-light text-emerald-accent">
+                    <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full ${getOrderStatusBadgeClass(order.orderStatus)}`}>
                       <Package className="w-4 h-4" />
                       <span className="text-xs font-bold uppercase tracking-wider">
-                        {order.orderStatus || 'CONFIRMED'}
+                        {formatOrderStatus(order.orderStatus)}
                       </span>
                     </div>
 
@@ -284,9 +308,12 @@ export default function OrdersPage() {
                       </div>
                     ) : (
                       <div className="flex items-center gap-2 text-xs text-charcoal-muted">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider">Tracking ID (AWB):</span>
-                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#FAF7F5] border border-border text-charcoal-subtle">
-                          Pending Dispatch Allocation
+                        <span className="font-mono text-[11px] px-2.5 py-0.5 rounded bg-[#FAF7F5] border border-border text-charcoal-subtle">
+                          {formatOrderStatus(order.orderStatus) === 'Pending Confirmation'
+                            ? 'Awaiting Admin Confirmation'
+                            : formatOrderStatus(order.orderStatus) === 'Cancelled'
+                              ? 'Order Cancelled'
+                              : 'Confirmed • AWB Pending Dispatch'}
                         </span>
                       </div>
                     )}
@@ -349,13 +376,23 @@ export default function OrdersPage() {
                   )}
 
                   {/* Actions */}
-                  <div className="mt-6 pt-4 border-t border-border flex flex-wrap gap-3">
-                    <button
-                      onClick={() => handleOpenTracking(order)}
-                      className="flex-1 sm:flex-none text-center px-6 py-2.5 bg-plum hover:bg-plum-hover text-white text-xs font-bold uppercase tracking-widest rounded-sm transition-colors shadow-xs"
-                    >
-                      Track Package
-                    </button>
+                  <div className="mt-6 pt-4 border-t border-border flex flex-wrap gap-3 items-center">
+                    {orderAwb ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenTracking(order)}
+                        className="flex-1 sm:flex-none text-center px-6 py-2.5 bg-plum hover:bg-plum-hover text-white text-xs font-bold uppercase tracking-widest rounded-sm transition-colors shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>Track Order</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-charcoal-muted italic">
+                        {formatOrderStatus(order.orderStatus) === 'Cancelled'
+                          ? 'Order was cancelled'
+                          : 'Tracking will be enabled once the order is confirmed and AWB is generated.'}
+                      </span>
+                    )}
                     <Link
                       href="/shop"
                       className="flex-1 sm:flex-none text-center px-6 py-2.5 bg-white border border-charcoal text-charcoal hover:bg-[#FAF7F5] text-xs font-bold uppercase tracking-widest rounded-sm transition-colors"
@@ -434,8 +471,8 @@ export default function OrdersPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-xs px-1">
                     <span className="text-charcoal-muted">Shipment Status:</span>
-                    <span className="font-bold text-emerald-accent uppercase tracking-wider bg-emerald-light px-2.5 py-0.5 rounded">
-                      {trackingData?.status || selectedTracking.orderStatus || 'Confirmed'}
+                    <span className={`font-bold uppercase tracking-wider px-2.5 py-0.5 rounded ${getOrderStatusBadgeClass(trackingData?.status || selectedTracking.orderStatus)}`}>
+                      {trackingData?.status || formatOrderStatus(selectedTracking.orderStatus)}
                     </span>
                   </div>
 

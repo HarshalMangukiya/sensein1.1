@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as nodemailer from 'nodemailer';
@@ -18,7 +18,7 @@ export interface OrderRecord {
   total: number;
   paymentMethod: string;
   paymentStatus: 'PAID' | 'PENDING' | 'FAILED';
-  orderStatus: 'CONFIRMED' | 'PROCESSING' | 'DISPATCHED' | 'DELIVERED';
+  orderStatus: 'PENDING_CONFIRMATION' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED';
   cashfreeOrderId?: string;
   cashfreePaymentId?: string;
   awbNumber?: string;
@@ -142,7 +142,7 @@ export class OrdersService implements OnModuleInit {
       total: dto.total,
       paymentMethod: dto.paymentMethod || 'cashfree',
       paymentStatus: dto.paymentStatus || ((dto.paymentMethod || '').toLowerCase() === 'cod' ? 'PENDING' : 'PAID'),
-      orderStatus: 'CONFIRMED',
+      orderStatus: 'PENDING_CONFIRMATION',
       cashfreeOrderId: (dto as any).cashfreeOrderId,
       cashfreePaymentId: (dto as any).cashfreePaymentId,
       carrier: 'Delhivery Express Priority',
@@ -153,48 +153,12 @@ export class OrdersService implements OnModuleInit {
     try {
       const createdOrder = await this.orderModel.create(orderData);
       savedId = createdOrder._id.toString();
-      this.logger.log(`Order successfully stored in MongoDB Atlas: ${orderNumber} (ID: ${savedId})`);
+      this.logger.log(`Order successfully stored in MongoDB Atlas: ${orderNumber} (ID: ${savedId}) [PENDING_CONFIRMATION]`);
     } catch (err: any) {
       this.logger.warn(`MongoDB order storage error: ${err.message}`);
     }
 
-    // Automatically allocate Delhivery tracking ID (AWB) upon prepaid order purchase
-    if (orderData.paymentStatus === 'PAID' && dto.customer?.pincode) {
-      try {
-        const autoShipment = await Promise.race([
-          this.shippingService.createShipment(
-            {
-              orderNumber,
-              customerName: dto.customer?.name || 'Patron',
-              address: dto.customer?.address || 'Customer Delivery Address',
-              pincode: dto.customer?.pincode,
-              city: dto.customer?.city || 'India',
-              state: dto.customer?.state || 'India',
-              phone: dto.customer?.phone || '9811022334',
-              totalAmount: dto.total,
-              paymentMode: 'Prepaid',
-              codAmount: 0,
-              items: dto.items || [],
-            },
-            false,
-          ),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500)),
-        ]);
-
-        if (autoShipment?.success && autoShipment.waybill) {
-          orderData.awbNumber = autoShipment.waybill;
-          orderData.trackingUrl =
-            autoShipment.trackingUrl ||
-            `https://www.delhivery.com/track/package/${autoShipment.waybill}`;
-          orderData.carrier = autoShipment.carrier || orderData.carrier;
-          this.logger.log(`Auto-assigned AWB ${autoShipment.waybill} to new order ${orderNumber}`);
-        }
-      } catch (err: any) {
-        this.logger.warn(`Auto Delhivery AWB assignment skipped for ${orderNumber}: ${err.message}`);
-      }
-    }
-
-    this.logger.log(`Order ${orderNumber} ready for admin dispatch in SENSEIN Executive Console.`);
+    this.logger.log(`Order ${orderNumber} saved with Pending Confirmation status (no automatic AWB generated).`);
 
     const orderRecord: OrderRecord = {
       id: savedId,
@@ -208,12 +172,12 @@ export class OrdersService implements OnModuleInit {
       total: orderData.total,
       paymentMethod: orderData.paymentMethod,
       paymentStatus: orderData.paymentStatus as any,
-      orderStatus: orderData.orderStatus || 'CONFIRMED',
+      orderStatus: 'PENDING_CONFIRMATION',
       cashfreeOrderId: orderData.cashfreeOrderId,
       cashfreePaymentId: orderData.cashfreePaymentId,
-      awbNumber: orderData.awbNumber,
+      awbNumber: undefined,
       carrier: orderData.carrier,
-      trackingUrl: orderData.trackingUrl,
+      trackingUrl: undefined,
       createdAt: new Date().toISOString(),
       freeGifts: orderData.freeGifts,
     };
@@ -256,15 +220,19 @@ export class OrdersService implements OnModuleInit {
       };
     }
 
+    const rawStatus = String(order.orderStatus || '').toUpperCase();
     return {
       orderId: order.orderNumber,
       awb: null,
       courier: order.carrier || 'Delhivery Express Priority',
-      status: order.orderStatus || 'Order Confirmed',
+      status:
+        rawStatus === 'PENDING_CONFIRMATION' || rawStatus === 'PENDING'
+          ? 'Pending Confirmation'
+          : order.orderStatus || 'Confirmed',
       trackingUrl: null,
       currentLocation: null,
       estimatedDelivery: null,
-      message: 'Shipment tracking is not available yet.',
+      message: 'Shipment tracking will be available after the order is confirmed and an AWB is generated.',
       events: [],
     };
   }
@@ -296,9 +264,13 @@ export class OrdersService implements OnModuleInit {
       const query: any = {};
 
       if (filter?.status && filter.status.toUpperCase() !== 'ALL') {
-        const s = filter.status.trim().toUpperCase();
+        const s = filter.status.trim().toUpperCase().replace(/\s+/g, '_');
         if (s === 'SHIPPED') {
           query.orderStatus = { $in: ['SHIPPED', 'DISPATCHED', 'shipped', 'dispatched'] };
+        } else if (s === 'PENDING_CONFIRMATION' || s === 'PENDING') {
+          query.orderStatus = {
+            $in: [/^PENDING_CONFIRMATION$/i, /^PENDING CONFIRMATION$/i, /^PENDING$/i],
+          };
         } else {
           query.orderStatus = { $regex: new RegExp(`^${s}$`, 'i') };
         }
@@ -349,12 +321,16 @@ export class OrdersService implements OnModuleInit {
     // Fallback to in-memory store if DB is unreachable
     let result = Array.from(this.ordersStore.values());
     if (filter?.status && filter.status.toUpperCase() !== 'ALL') {
-      const s = filter.status.trim().toUpperCase();
+      const s = filter.status.trim().toUpperCase().replace(/\s+/g, '_');
       result = result.filter((o) => {
-        const ordStatus = (o.orderStatus || '').toUpperCase();
-        return s === 'SHIPPED'
-          ? ordStatus === 'SHIPPED' || ordStatus === 'DISPATCHED'
-          : ordStatus === s;
+        const ordStatus = (o.orderStatus || '').toUpperCase().replace(/\s+/g, '_');
+        if (s === 'SHIPPED') {
+          return ordStatus === 'SHIPPED' || ordStatus === 'DISPATCHED';
+        }
+        if (s === 'PENDING_CONFIRMATION' || s === 'PENDING') {
+          return ordStatus === 'PENDING_CONFIRMATION' || ordStatus === 'PENDING';
+        }
+        return ordStatus === s;
       });
     }
     if (filter?.search && filter.search.trim() !== '') {
@@ -520,7 +496,10 @@ export class OrdersService implements OnModuleInit {
     const query: any = { $or: [{ orderNumber: idOrNumber }] };
     if (isObjectId) query.$or.push({ _id: idOrNumber });
 
-    const normalizedStatus = status.trim().toUpperCase();
+    const normalizedStatusRaw = status.trim().toUpperCase().replace(/\s+/g, '_');
+    const normalizedStatus =
+      normalizedStatusRaw === 'PENDING' ? 'PENDING_CONFIRMATION' : normalizedStatusRaw;
+
     const existingDb: any = await this.orderModel.findOne(query).lean().catch(() => null);
     const existing = existingDb || this.ordersStore.get(idOrNumber);
 
@@ -529,39 +508,21 @@ export class OrdersService implements OnModuleInit {
     }
 
     const actions: string[] = [];
-    const existingAwb = existing.awbNumber || existing.shipment?.awb || '';
+    const existingAwb = String(existing.awbNumber || existing.shipment?.awb || '').trim();
 
-    // Execute real workflow actions corresponding to status transition
-    if (normalizedStatus === 'SHIPPED') {
-      if (!existingAwb && existing.customer?.pincode) {
-        const isCod = (existing.paymentMethod || '').toLowerCase().includes('cod');
-        const shipRes = await this.shippingService.createShipment(
-          {
-            orderNumber: existing.orderNumber || idOrNumber,
-            customerName: existing.customer?.name || 'Patron',
-            address: existing.customer?.address || 'Customer Delivery Address',
-            pincode: existing.customer.pincode,
-            city: existing.customer?.city || 'India',
-            state: existing.customer?.state || 'India',
-            phone: existing.customer?.phone || '9811022334',
-            totalAmount: existing.total || 0,
-            paymentMode: isCod ? 'COD' : 'Prepaid',
-            codAmount: isCod ? existing.total || 0 : 0,
-            items: existing.items || [],
-          },
-          true,
-        );
-        if (shipRes?.success && shipRes.waybill) {
-          existing.awbNumber = shipRes.waybill;
-          existing.trackingUrl = shipRes.trackingUrl;
-          actions.push(`AWB ${shipRes.waybill} generated`);
-        } else if (shipRes?.error) {
-          actions.push(`Delhivery AWB skipped (${shipRes.error})`);
-        }
-      } else if (existingAwb) {
+    if (normalizedStatus === 'PENDING_CONFIRMATION' && existingAwb) {
+      throw new BadRequestException(
+        `Cannot revert order ${existing.orderNumber || idOrNumber} to Pending Confirmation after AWB ${existingAwb} is generated.`,
+      );
+    }
+
+    // Execute workflow actions corresponding to status transition (no implicit AWB generation here)
+    if (normalizedStatus === 'CONFIRMED') {
+      actions.push(existingAwb ? `AWB ${existingAwb} active` : 'Confirmed by Admin — ready for AWB generation');
+    } else if (normalizedStatus === 'SHIPPED') {
+      if (existingAwb) {
         actions.push(`AWB ${existingAwb} active`);
       }
-
       const emailed = await this.sendOrderStatusEmail(existing, 'SHIPPED');
       actions.push(emailed ? 'Dispatch email sent' : 'Dispatch status saved');
     } else if (normalizedStatus === 'DELIVERED') {
@@ -590,8 +551,8 @@ export class OrdersService implements OnModuleInit {
 
     const actionMessage =
       actions.length > 0
-        ? `Order ${existing.orderNumber || idOrNumber} -> ${normalizedStatus} (${actions.join(' • ')})`
-        : `Order ${existing.orderNumber || idOrNumber} updated to ${normalizedStatus}`;
+        ? `Order ${existing.orderNumber || idOrNumber} -> ${normalizedStatus.replace(/_/g, ' ')} (${actions.join(' • ')})`
+        : `Order ${existing.orderNumber || idOrNumber} updated to ${normalizedStatus.replace(/_/g, ' ')}`;
 
     if (updated) {
       this.logger.log(`Order status updated in MongoDB Atlas: ${actionMessage}`);
@@ -613,5 +574,117 @@ export class OrdersService implements OnModuleInit {
     }
 
     throw new NotFoundException(`Order not found: ${idOrNumber}`);
+  }
+
+  async generateAwb(idOrNumber: string): Promise<any> {
+    const isObjectId = idOrNumber.match(/^[0-9a-fA-F]{24}$/);
+    const query: any = { $or: [{ orderNumber: idOrNumber }] };
+    if (isObjectId) query.$or.push({ _id: idOrNumber });
+
+    const existingDb: any = await this.orderModel.findOne(query).lean().catch(() => null);
+    const existing = existingDb || this.ordersStore.get(idOrNumber);
+
+    if (!existing) {
+      throw new NotFoundException(`Order not found: ${idOrNumber}`);
+    }
+
+    const currentStatus = String(existing.orderStatus || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '_');
+
+    if (currentStatus === 'PENDING_CONFIRMATION' || currentStatus === 'PENDING') {
+      throw new BadRequestException(
+        'Order is Pending Confirmation. Please confirm the order before generating an AWB.',
+      );
+    }
+    if (currentStatus === 'CANCELLED' || currentStatus === 'CANCELED') {
+      throw new BadRequestException('Cannot generate an AWB for a cancelled order.');
+    }
+
+    const existingAwb = String(existing.awbNumber || existing.shipment?.awb || '').trim();
+    if (existingAwb && existingAwb !== 'BD-PENDING' && !existingAwb.startsWith('PENDING')) {
+      const trackingUrl =
+        existing.trackingUrl ||
+        existing.shipment?.trackingUrl ||
+        `https://www.delhivery.com/track/package/${existingAwb}`;
+      return {
+        success: true,
+        alreadyExists: true,
+        waybill: existingAwb,
+        carrier: existing.carrier || 'Delhivery Express Priority',
+        trackingUrl,
+        orderStatus: existing.orderStatus || 'SHIPPED',
+        order: {
+          ...existing,
+          id: existing._id?.toString() || existing.id || existing.orderNumber,
+          awbNumber: existingAwb,
+          trackingUrl,
+        },
+        message: `AWB ${existingAwb} is already generated for order ${existing.orderNumber || idOrNumber}.`,
+      };
+    }
+
+    const orderNumber = existing.orderNumber || idOrNumber;
+    const isCod = (existing.paymentMethod || '').toLowerCase().includes('cod');
+
+    const shipRes = await this.shippingService.createShipment(
+      {
+        orderNumber,
+        customerName: existing.customer?.name || 'Patron',
+        address: existing.customer?.address || 'Customer Delivery Address',
+        pincode: existing.customer?.pincode || '400001',
+        city: existing.customer?.city || 'India',
+        state: existing.customer?.state || 'India',
+        phone: existing.customer?.phone || '9811022334',
+        totalAmount: existing.total || 0,
+        paymentMode: isCod ? 'COD' : 'Prepaid',
+        codAmount: isCod ? existing.total || 0 : 0,
+        items: existing.items || [],
+      },
+      true,
+    );
+
+    const updatedDb: any = await this.orderModel.findOne(query).lean().catch(() => null);
+    const updatedOrder = updatedDb
+      ? {
+          ...updatedDb,
+          id: updatedDb._id?.toString() || updatedDb.orderNumber,
+        }
+      : null;
+
+    if (shipRes?.success && shipRes.waybill) {
+      const targetOrder = updatedOrder || {
+        ...existing,
+        id: existing._id?.toString() || existing.id || orderNumber,
+        awbNumber: shipRes.waybill,
+        carrier: shipRes.carrier || 'Delhivery Express Priority',
+        trackingUrl: shipRes.trackingUrl,
+        orderStatus: shipRes.orderStatus || 'SHIPPED',
+      };
+
+      const local = this.ordersStore.get(idOrNumber) || this.ordersStore.get(orderNumber);
+      if (local) {
+        local.awbNumber = shipRes.waybill;
+        local.trackingUrl = shipRes.trackingUrl;
+        local.carrier = shipRes.carrier || local.carrier;
+        local.orderStatus = (shipRes.orderStatus || 'SHIPPED') as any;
+        this.ordersStore.set(orderNumber, local);
+      }
+
+      if (!shipRes.alreadyExists) {
+        this.sendOrderStatusEmail(targetOrder, 'SHIPPED').catch(() => false);
+      }
+
+      return {
+        ...shipRes,
+        order: targetOrder,
+      };
+    }
+
+    return {
+      ...shipRes,
+      order: updatedOrder,
+    };
   }
 }

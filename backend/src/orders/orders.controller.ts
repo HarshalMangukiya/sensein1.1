@@ -21,7 +21,7 @@ export class OrdersController {
   @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Get all orders from MongoDB with server-side search and filtering (Admin Console)' })
   @ApiQuery({ name: 'search', required: false, description: 'Search term for order ID, customer name, phone, city, or AWB' })
-  @ApiQuery({ name: 'status', required: false, description: 'Status filter (ALL, CONFIRMED, SHIPPED, DELIVERED, CANCELLED)' })
+  @ApiQuery({ name: 'status', required: false, description: 'Status filter (ALL, PENDING_CONFIRMATION, CONFIRMED, SHIPPED, DELIVERED, CANCELLED)' })
   async findAll(
     @Query('search') search?: string,
     @Query('status') status?: string,
@@ -60,5 +60,12 @@ export class OrdersController {
     @Body('status') status: string,
   ) {
     return this.ordersService.updateStatus(idOrNumber, status);
+  }
+
+  @Post(':idOrNumber/generate-awb')
+  @UseGuards(AdminGuard)
+  @ApiOperation({ summary: 'Explicitly confirm-check and generate Delhivery AWB ID for an order' })
+  async generateAwb(@Param('idOrNumber') idOrNumber: string) {
+    return this.ordersService.generateAwb(idOrNumber);
   }
 }

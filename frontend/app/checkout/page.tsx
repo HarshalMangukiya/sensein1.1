@@ -347,15 +347,23 @@ export default function CheckoutPage() {
           <CheckCircle className="w-10 h-10" />
         </div>
         <span className="text-xs uppercase tracking-widest text-plum font-bold block mb-1">
-          {isCod ? 'Order Confirmed (Cash on Delivery)' : 'Payment Confirmed'}
+          {trackingId
+            ? isCod
+              ? 'Order Confirmed (Cash on Delivery)'
+              : 'Payment Confirmed'
+            : isCod
+              ? 'Order Received • Pending Confirmation'
+              : 'Payment Received • Pending Order Confirmation'}
         </span>
         <h1 className="font-sans text-3xl sm:text-4xl font-bold text-charcoal tracking-tight">
           Thank you for choosing SENSEIN
         </h1>
         <p className="text-xs sm:text-sm text-charcoal-muted mt-2 max-w-md mx-auto">
-          {isCod
-            ? 'Your ritual formulations are scheduled for priority dispatch. Please keep cash or UPI ready upon delivery.'
-            : 'Your ritual formulations are being hand-packaged in our climate-controlled lab.'}
+          {trackingId
+            ? isCod
+              ? 'Your ritual formulations are scheduled for priority dispatch. Please keep cash or UPI ready upon delivery.'
+              : 'Your ritual formulations are being prepared for priority dispatch.'
+            : 'Your order has been sent to our team for confirmation. Once confirmed and dispatched, live tracking will appear in My Orders.'}
         </p>
 
         <div className="my-8 p-6 bg-white border border-border rounded-sm text-left space-y-4 shadow-xs">
@@ -365,7 +373,9 @@ export default function CheckoutPage() {
               <strong className="font-mono text-base text-plum font-bold">{orderConfirmed.orderNumber}</strong>
             </div>
             <div className="sm:text-right">
-              <span className="text-[11px] text-charcoal-muted uppercase tracking-wider block">Tracking ID (AWB)</span>
+              <span className="text-[11px] text-charcoal-muted uppercase tracking-wider block">
+                {trackingId ? 'Tracking ID (AWB)' : 'Order Status'}
+              </span>
               {trackingId ? (
                 <div className="inline-flex items-center gap-2 mt-0.5">
                   <strong className="font-mono text-sm text-charcoal bg-[#FAF7F5] px-2.5 py-1 rounded border border-border">
@@ -389,9 +399,9 @@ export default function CheckoutPage() {
                   </button>
                 </div>
               ) : (
-                <strong className="font-mono text-xs text-charcoal-muted">
-                  Preparing dispatch (check My Orders shortly)
-                </strong>
+                <span className="inline-flex items-center px-2.5 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold text-xs mt-0.5">
+                  Pending Confirmation
+                </span>
               )}
             </div>
           </div>
@@ -413,22 +423,33 @@ export default function CheckoutPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href={`/dashboard/orders?track=${encodeURIComponent(orderConfirmed.orderNumber)}`}
-            className="inline-flex items-center gap-2 px-7 py-3.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-semibold rounded-sm transition"
-          >
-            <Truck className="w-4 h-4" /> Track Your Order
-          </Link>
-          {courierTrackingUrl && (
-            <a
-              href={courierTrackingUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-6 py-3.5 bg-white border border-plum text-plum hover:bg-plum/5 text-xs uppercase tracking-widest font-semibold rounded-sm transition"
+          {trackingId ? (
+            <>
+              <Link
+                href={`/dashboard/orders?track=${encodeURIComponent(orderConfirmed.orderNumber)}`}
+                className="inline-flex items-center gap-2 px-7 py-3.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-semibold rounded-sm transition"
+              >
+                <Truck className="w-4 h-4" /> Track Order
+              </Link>
+              {courierTrackingUrl && (
+                <a
+                  href={courierTrackingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-6 py-3.5 bg-white border border-plum text-plum hover:bg-plum/5 text-xs uppercase tracking-widest font-semibold rounded-sm transition"
+                >
+                  <span>Delhivery Live</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </>
+          ) : (
+            <Link
+              href="/dashboard/orders"
+              className="inline-flex items-center gap-2 px-7 py-3.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-semibold rounded-sm transition"
             >
-              <span>Delhivery Live</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+              View My Orders
+            </Link>
           )}
           <Link
             href="/shop"

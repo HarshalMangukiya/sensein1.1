@@ -41,6 +41,7 @@ export class ShippingService implements OnModuleInit {
   private baseUrl: string;
   private clientName: string;
   private pickupLocation: string;
+  private activeAwbGenerations = new Set<string>();
 
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
@@ -187,49 +188,125 @@ export class ShippingService implements OnModuleInit {
   }
 
   /**
+   * Recover an existing active Delhivery shipment by client order reference (ref_ids)
+   * so retries after network/gateway ambiguity never create duplicate shipments.
+   */
+  private async findExistingWaybillByOrderRef(orderNumber: string): Promise<string | null> {
+    const cleanRef = (orderNumber || '').trim();
+    if (!this.apiToken || !cleanRef) return null;
+
+    try {
+      const url = `${this.baseUrl}/api/v1/packages/json/?ref_ids=${encodeURIComponent(cleanRef)}`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `Token ${this.apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      const shipments = Array.isArray(data?.ShipmentData) ? data.ShipmentData : [];
+      for (const entry of shipments) {
+        const pkg = entry?.Shipment;
+        const waybill = String(pkg?.AWB || '').trim();
+        const statusText = String(pkg?.Status?.Status || '').toLowerCase();
+        if (waybill && !statusText.includes('cancel')) {
+          return waybill;
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`Delhivery ref_ids lookup error for ${cleanRef}: ${err.message}`);
+    }
+    return null;
+  }
+
+  private async persistShipmentFailure(orderNumber: string, errorMessage: string) {
+    try {
+      const query: any = { $or: [{ orderNumber }, { id: orderNumber }] };
+      if (/^[0-9a-fA-F]{24}$/.test(orderNumber)) {
+        query.$or.push({ _id: orderNumber });
+      }
+      await this.orderModel.findOneAndUpdate(query, {
+        $set: {
+          awbLockUntil: null,
+          shipment: {
+            provider: 'Delhivery',
+            status: 'Pending Manifest',
+            error: errorMessage,
+            lastSyncedAt: new Date(),
+            events: [],
+          },
+        },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed persisting shipment error for ${orderNumber}: ${err.message}`);
+    }
+  }
+
+  /**
    * Create Shipment / Generate Waybill (AWB) with Delhivery API
+   * Enforces admin confirmation, single-flight locking, and duplicate prevention.
    */
   async createShipment(
     payload: DelhiveryShipmentPayload,
     markShipped: boolean = true,
   ): Promise<any> {
-    const isCod = (payload.paymentMode || '').toUpperCase() === 'COD';
-    const payment_mode = isCod ? 'COD' : 'Prepaid';
-    const cod_amount = isCod ? String(payload.codAmount ?? payload.totalAmount) : '0';
+    const requestedOrderNumber = (payload.orderNumber || '').trim();
+    if (!requestedOrderNumber) {
+      return {
+        success: false,
+        error: 'Order number is required to generate an AWB.',
+      };
+    }
 
-    const shipmentData = {
-      name: payload.customerName,
-      add: payload.address,
-      pin: payload.pincode,
-      city: payload.city,
-      state: payload.state,
-      country: 'India',
-      phone: payload.phone,
-      order: payload.orderNumber,
-      payment_mode,
-      return_pin: '',
-      return_city: '',
-      return_phone: '',
-      return_add: '',
-      return_state: '',
-      return_country: '',
-      products_desc: 'SENSEIN Luxury Haircare Formulations',
-      hsn_code: '33059040',
-      cod_amount,
-      order_date: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      total_amount: String(payload.totalAmount),
-      seller_add: 'SENSEIN Laboratory, DLF Cyber City, Phase II',
-      seller_name: this.clientName || 'OLIVE ENTERPRISE B2C',
-      seller_inv: `INV-${payload.orderNumber}`,
-      quantity: String((payload.items || []).reduce((s, i) => s + (i.quantity || 1), 0) || 1),
-      waybill: '', // Delhivery auto-assigns official waybill from client pool
-      shipment_width: 12,
-      shipment_height: 10,
-      weight: payload.weightGrams || 500,
-      seller_gst_tin: '07AAAAA0000A1Z5',
-      shipping_mode: 'Express',
-      address_type: 'home',
+    const orderQuery: any = {
+      $or: [{ orderNumber: requestedOrderNumber }, { id: requestedOrderNumber }],
     };
+    if (/^[0-9a-fA-F]{24}$/.test(requestedOrderNumber)) {
+      orderQuery.$or.push({ _id: requestedOrderNumber });
+    }
+
+    const existingOrder: any = await this.orderModel.findOne(orderQuery).lean().catch(() => null);
+    const resolvedOrderNumber = existingOrder?.orderNumber || requestedOrderNumber;
+
+    if (existingOrder) {
+      const currentStatus = String(existingOrder.orderStatus || '').trim().toUpperCase().replace(/\s+/g, '_');
+      if (currentStatus === 'PENDING_CONFIRMATION' || currentStatus === 'PENDING') {
+        return {
+          success: false,
+          error: 'Order is Pending Confirmation. Please confirm the order before generating an AWB.',
+        };
+      }
+      if (currentStatus === 'CANCELLED' || currentStatus === 'CANCELED') {
+        return {
+          success: false,
+          error: 'Cannot generate an AWB for a cancelled order.',
+        };
+      }
+
+      const existingAwb = String(existingOrder.awbNumber || existingOrder.shipment?.awb || '').trim();
+      if (existingAwb && existingAwb !== 'BD-PENDING' && !existingAwb.startsWith('PENDING')) {
+        const trackingUrl =
+          existingOrder.trackingUrl ||
+          existingOrder.shipment?.trackingUrl ||
+          `https://www.delhivery.com/track/package/${existingAwb}`;
+        return {
+          success: true,
+          alreadyExists: true,
+          waybill: existingAwb,
+          carrier: existingOrder.carrier || 'Delhivery Express Priority',
+          status: existingOrder.shipment?.status || 'Shipment Created',
+          orderStatus: existingOrder.orderStatus || 'SHIPPED',
+          packingSlipUrl: `${this.baseUrl}/api/p/packing_slip?wbns=${existingAwb}&pdf=true`,
+          trackingUrl,
+        };
+      }
+    }
 
     if (!this.apiToken) {
       return {
@@ -238,7 +315,116 @@ export class ShippingService implements OnModuleInit {
       };
     }
 
+    if (this.activeAwbGenerations.has(resolvedOrderNumber)) {
+      return {
+        success: false,
+        inProgress: true,
+        error: 'AWB generation is already in progress for this order. Please wait a moment.',
+      };
+    }
+
+    this.activeAwbGenerations.add(resolvedOrderNumber);
+    let acquiredDbLock = false;
+
     try {
+      if (existingOrder?._id) {
+        const now = new Date();
+        const lockUntil = new Date(now.getTime() + 45000);
+        const lockedOrder = await this.orderModel.findOneAndUpdate(
+          {
+            _id: existingOrder._id,
+            $and: [
+              { $or: [{ awbNumber: { $exists: false } }, { awbNumber: null }, { awbNumber: '' }] },
+              { $or: [{ 'shipment.awb': { $exists: false } }, { 'shipment.awb': null }, { 'shipment.awb': '' }] },
+              { $or: [{ awbLockUntil: { $exists: false } }, { awbLockUntil: null }, { awbLockUntil: { $lt: now } }] },
+            ],
+          },
+          { $set: { awbLockUntil: lockUntil } },
+          { new: true },
+        );
+
+        if (!lockedOrder) {
+          const refreshed: any = await this.orderModel.findById(existingOrder._id).lean().catch(() => null);
+          const refreshedAwb = String(refreshed?.awbNumber || refreshed?.shipment?.awb || '').trim();
+          if (refreshedAwb && refreshedAwb !== 'BD-PENDING' && !refreshedAwb.startsWith('PENDING')) {
+            return {
+              success: true,
+              alreadyExists: true,
+              waybill: refreshedAwb,
+              carrier: refreshed?.carrier || 'Delhivery Express Priority',
+              status: refreshed?.shipment?.status || 'Shipment Created',
+              orderStatus: refreshed?.orderStatus || 'SHIPPED',
+              packingSlipUrl: `${this.baseUrl}/api/p/packing_slip?wbns=${refreshedAwb}&pdf=true`,
+              trackingUrl: refreshed?.trackingUrl || `https://www.delhivery.com/track/package/${refreshedAwb}`,
+            };
+          }
+          return {
+            success: false,
+            inProgress: true,
+            error: 'AWB generation is already in progress for this order. Please wait a moment.',
+          };
+        }
+        acquiredDbLock = true;
+      }
+
+      // If a previous attempt failed/timed out, check Delhivery by order reference before creating again
+      if (existingOrder?.shipment?.error || existingOrder?.shipment?.status === 'Pending Manifest') {
+        const recoveredAwb = await this.findExistingWaybillByOrderRef(resolvedOrderNumber);
+        if (recoveredAwb) {
+          this.logger.log(`Recovered existing Delhivery AWB ${recoveredAwb} for order ${resolvedOrderNumber}`);
+          const trackingUrl = `https://www.delhivery.com/track/package/${recoveredAwb}`;
+          await this.syncOrderAwb(resolvedOrderNumber, recoveredAwb, markShipped);
+          return {
+            success: true,
+            recovered: true,
+            waybill: recoveredAwb,
+            carrier: 'Delhivery Express Priority',
+            status: 'Shipment Created',
+            orderStatus: markShipped ? 'SHIPPED' : existingOrder?.orderStatus || 'CONFIRMED',
+            packingSlipUrl: `${this.baseUrl}/api/p/packing_slip?wbns=${recoveredAwb}&pdf=true`,
+            trackingUrl,
+          };
+        }
+      }
+
+      const isCod = (payload.paymentMode || '').toUpperCase() === 'COD';
+      const payment_mode = isCod ? 'COD' : 'Prepaid';
+      const cod_amount = isCod ? String(payload.codAmount ?? payload.totalAmount) : '0';
+
+      const shipmentData = {
+        name: payload.customerName,
+        add: payload.address,
+        pin: payload.pincode,
+        city: payload.city,
+        state: payload.state,
+        country: 'India',
+        phone: payload.phone,
+        order: resolvedOrderNumber,
+        payment_mode,
+        return_pin: '',
+        return_city: '',
+        return_phone: '',
+        return_add: '',
+        return_state: '',
+        return_country: '',
+        products_desc: 'SENSEIN Luxury Haircare Formulations',
+        hsn_code: '33059040',
+        cod_amount,
+        order_date: new Date().toISOString().replace('T', ' ').substring(0, 19),
+        total_amount: String(payload.totalAmount),
+        seller_add: 'SENSEIN Laboratory, DLF Cyber City, Phase II',
+        seller_name: this.clientName || 'OLIVE ENTERPRISE B2C',
+        seller_inv: `INV-${resolvedOrderNumber}`,
+        quantity: String((payload.items || []).reduce((s, i) => s + (i.quantity || 1), 0) || 1),
+        waybill: '', // Delhivery auto-assigns official waybill from client pool
+        shipment_width: 12,
+        shipment_height: 10,
+        weight: payload.weightGrams || 500,
+        seller_gst_tin: '07AAAAA0000A1Z5',
+        shipping_mode: 'Express',
+        address_type: 'home',
+      };
+
       const url = `${this.baseUrl}/api/cmu/create.json`;
       const bodyData = new URLSearchParams();
       bodyData.append('format', 'json');
@@ -250,8 +436,10 @@ export class ShippingService implements OnModuleInit {
         }),
       );
 
-      this.logger.log(`Dispatching Delhivery CMU create request for order ${payload.orderNumber} (pickup: ${this.pickupLocation})`);
+      this.logger.log(`Dispatching Delhivery CMU create request for order ${resolvedOrderNumber} (pickup: ${this.pickupLocation})`);
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(url, {
         method: 'POST',
         headers: {
@@ -259,7 +447,9 @@ export class ShippingService implements OnModuleInit {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: bodyData.toString(),
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       const data = await res.json().catch(() => null);
 
@@ -269,22 +459,27 @@ export class ShippingService implements OnModuleInit {
         const liveWaybill = pkg?.waybill || data?.waybill;
 
         if (!isSuccess || !liveWaybill) {
-          const errMsg = pkg?.remarks?.[0] || data?.rmk || 'Delhivery CMU manifest creation was rejected.';
-          this.logger.warn(`Delhivery shipment rejected for order ${payload.orderNumber}: ${errMsg}`);
+          // Check if Delhivery already holds a shipment for this order reference
+          const recoveredAwb = await this.findExistingWaybillByOrderRef(resolvedOrderNumber);
+          if (recoveredAwb) {
+            this.logger.log(`Recovered existing Delhivery AWB ${recoveredAwb} after CMU response for ${resolvedOrderNumber}`);
+            const trackingUrl = `https://www.delhivery.com/track/package/${recoveredAwb}`;
+            await this.syncOrderAwb(resolvedOrderNumber, recoveredAwb, markShipped);
+            return {
+              success: true,
+              recovered: true,
+              waybill: recoveredAwb,
+              carrier: 'Delhivery Express Priority',
+              status: 'Shipment Created',
+              orderStatus: markShipped ? 'SHIPPED' : existingOrder?.orderStatus || 'CONFIRMED',
+              packingSlipUrl: `${this.baseUrl}/api/p/packing_slip?wbns=${recoveredAwb}&pdf=true`,
+              trackingUrl,
+            };
+          }
 
-          // Update order shipment status in MongoDB
-          await this.orderModel.findOneAndUpdate(
-            { $or: [{ orderNumber: payload.orderNumber }, { id: payload.orderNumber }] },
-            {
-              shipment: {
-                provider: 'Delhivery',
-                status: 'Pending Manifest',
-                error: errMsg,
-                lastSyncedAt: new Date(),
-                events: [],
-              },
-            },
-          );
+          const errMsg = pkg?.remarks?.[0] || data?.rmk || 'Delhivery CMU manifest creation was rejected.';
+          this.logger.warn(`Delhivery shipment rejected for order ${resolvedOrderNumber}: ${errMsg}`);
+          await this.persistShipmentFailure(resolvedOrderNumber, errMsg);
 
           return {
             success: false,
@@ -294,15 +489,16 @@ export class ShippingService implements OnModuleInit {
         }
 
         // Real AWB successfully allocated by Delhivery
-        this.logger.log(`Delhivery live AWB allocated for order ${payload.orderNumber}: ${liveWaybill}`);
+        this.logger.log(`Delhivery live AWB allocated for order ${resolvedOrderNumber}: ${liveWaybill}`);
         const trackingUrl = `https://www.delhivery.com/track/package/${liveWaybill}`;
-        await this.syncOrderAwb(payload.orderNumber, liveWaybill, markShipped);
+        await this.syncOrderAwb(resolvedOrderNumber, liveWaybill, markShipped);
 
         return {
           success: true,
           waybill: liveWaybill,
           carrier: 'Delhivery Express Priority',
           status: pkg?.status || 'Shipment Created',
+          orderStatus: markShipped ? 'SHIPPED' : existingOrder?.orderStatus || 'CONFIRMED',
           packingSlipUrl: `${this.baseUrl}/api/p/packing_slip?wbns=${liveWaybill}&pdf=true`,
           trackingUrl,
           raw: data,
@@ -310,17 +506,45 @@ export class ShippingService implements OnModuleInit {
       } else {
         const errMsg = data?.rmk || data?.message || `Delhivery API HTTP ${res.status}`;
         this.logger.warn(`Delhivery Create Shipment API error: ${errMsg}`);
+        await this.persistShipmentFailure(resolvedOrderNumber, errMsg);
         return {
           success: false,
           error: errMsg,
         };
       }
     } catch (err: any) {
+      // Recover waybill if request timed out after Delhivery accepted it
+      const recoveredAwb = await this.findExistingWaybillByOrderRef(resolvedOrderNumber);
+      if (recoveredAwb) {
+        this.logger.log(`Recovered existing Delhivery AWB ${recoveredAwb} after network interruption for ${resolvedOrderNumber}`);
+        const trackingUrl = `https://www.delhivery.com/track/package/${recoveredAwb}`;
+        await this.syncOrderAwb(resolvedOrderNumber, recoveredAwb, markShipped);
+        return {
+          success: true,
+          recovered: true,
+          waybill: recoveredAwb,
+          carrier: 'Delhivery Express Priority',
+          status: 'Shipment Created',
+          orderStatus: markShipped ? 'SHIPPED' : existingOrder?.orderStatus || 'CONFIRMED',
+          packingSlipUrl: `${this.baseUrl}/api/p/packing_slip?wbns=${recoveredAwb}&pdf=true`,
+          trackingUrl,
+        };
+      }
+
+      const errMsg = `Delhivery API connection failure: ${err.message}`;
       this.logger.error(`Delhivery Live Create Shipment connection failure: ${err.message}`);
+      await this.persistShipmentFailure(resolvedOrderNumber, errMsg);
       return {
         success: false,
-        error: `Delhivery API connection failure: ${err.message}`,
+        error: errMsg,
       };
+    } finally {
+      this.activeAwbGenerations.delete(resolvedOrderNumber);
+      if (acquiredDbLock && existingOrder?._id) {
+        await this.orderModel
+          .updateOne({ _id: existingOrder._id }, { $set: { awbLockUntil: null } })
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -601,6 +825,7 @@ export class ShippingService implements OnModuleInit {
         awbNumber: awb,
         carrier: 'Delhivery Express Priority',
         trackingUrl,
+        awbLockUntil: null,
         shipment: {
           provider: 'Delhivery',
           awb,
@@ -622,7 +847,7 @@ export class ShippingService implements OnModuleInit {
         updateFields.orderStatus = 'SHIPPED';
       }
 
-      await this.orderModel.findOneAndUpdate(query, updateFields);
+      await this.orderModel.findOneAndUpdate(query, { $set: updateFields });
     } catch (e: any) {
       this.logger.warn(`Could not sync AWB to MongoDB order: ${e.message}`);
     }

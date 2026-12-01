@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -61,7 +61,7 @@ import {
   clearLegacyProductStorage,
   PRODUCTS_SYNC_TS_KEY,
   PRODUCTS_SYNC_CHANNEL,
-  createDelhiveryShipmentApi,
+  generateOrderAwbApi,
   requestDelhiveryPickupApi,
   trackDelhiveryAwbApi,
   fetchCouponsApi,
@@ -89,23 +89,26 @@ const normalizeOrder = (ord: any) => {
     })
     : ord.date || 'Recent';
 
-  const rawStatus = (ord.orderStatus || ord.status || 'Confirmed').toString();
-  const lowerStatus = rawStatus.toLowerCase();
+  const rawStatus = (ord.orderStatus || ord.status || 'PENDING_CONFIRMATION').toString();
+  const lowerStatus = rawStatus.toLowerCase().trim();
+  const statusKey = lowerStatus.replace(/\s+/g, '_');
   const statusStr =
-    lowerStatus === 'confirmed'
-      ? 'Confirmed'
-      : lowerStatus === 'delivered' || lowerStatus.includes('deliver')
-        ? 'Delivered'
-        : lowerStatus === 'cancelled' || lowerStatus === 'canceled' || lowerStatus.includes('rto')
-          ? 'Cancelled'
-          : lowerStatus === 'shipped' ||
-              lowerStatus === 'dispatched' ||
-              lowerStatus === 'manifested' ||
-              lowerStatus.includes('transit') ||
-              lowerStatus.includes('dispatch') ||
-              lowerStatus.includes('pickup')
-            ? 'Shipped'
-            : 'Confirmed';
+    statusKey === 'pending_confirmation' || statusKey === 'pending'
+      ? 'Pending Confirmation'
+      : statusKey === 'confirmed'
+        ? 'Confirmed'
+        : statusKey === 'delivered' || lowerStatus.includes('deliver')
+          ? 'Delivered'
+          : statusKey === 'cancelled' || statusKey === 'canceled' || lowerStatus.includes('rto')
+            ? 'Cancelled'
+            : statusKey === 'shipped' ||
+                statusKey === 'dispatched' ||
+                statusKey === 'manifested' ||
+                lowerStatus.includes('transit') ||
+                lowerStatus.includes('dispatch') ||
+                lowerStatus.includes('pickup')
+              ? 'Shipped'
+              : 'Pending Confirmation';
 
   const orderId = ord.orderNumber || ord.id || (ord._id ? ord._id.toString() : 'ORD-RECENT');
 
@@ -185,6 +188,7 @@ export function AdminDashboard() {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [awbGeneratingId, setAwbGeneratingId] = useState<string | null>(null);
+  const inFlightAwbOrdersRef = useRef<Set<string>>(new Set());
   const [invoiceOrder, setInvoiceOrder] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
 
@@ -467,55 +471,78 @@ export function AdminDashboard() {
     }
   };
 
-  // Delhivery AWB Generation or Tracking
+  // Delhivery AWB Generation (Confirmed orders only) or Live Tracking
   const handleDelhiveryShipment = async (ord: any) => {
-    if (awbGeneratingId) return;
+    const existingAwb = String(ord.awbNumber || '').trim();
+    const hasValidAwb =
+      Boolean(existingAwb) && existingAwb !== 'BD-PENDING' && !existingAwb.startsWith('PENDING');
 
     // If AWB already generated, open real-time tracking details
-    if (ord.awbNumber && ord.awbNumber.trim().length > 0) {
-      openTrackingModal(ord.awbNumber, ord.id);
+    if (hasValidAwb) {
+      openTrackingModal(existingAwb, ord.id);
       return;
     }
 
-    setAwbGeneratingId(ord.id);
-    const isCod = (ord.paymentMethod || '').toLowerCase().includes('cod');
-    const finalOrderNumber = ord.orderNumber || ord.id;
-    try {
-      const res = await createDelhiveryShipmentApi({
-        orderNumber: finalOrderNumber,
-        customerName: ord.rawCustomer?.name || ord.customer || 'Patron',
-        address: ord.rawCustomer?.address || ord.address || 'Customer Delivery Address',
-        pincode: ord.rawCustomer?.pincode || ord.pincode || '400001',
-        city: ord.rawCustomer?.city || (ord.city ? ord.city.split(',')[0].trim() : 'Mumbai'),
-        state: ord.rawCustomer?.state || ord.state || 'Maharashtra',
-        phone: ord.rawCustomer?.phone || ord.phone || '9820144552',
-        totalAmount: ord.total,
-        paymentMode: isCod ? 'COD' : 'Prepaid',
-        codAmount: isCod ? ord.total : 0,
-        items: ord.items || [],
+    if (ord.status === 'Pending Confirmation') {
+      setToast({
+        text: `Please confirm order ${ord.id} first before generating an AWB.`,
+        type: 'info',
       });
+      return;
+    }
+
+    if (ord.status === 'Cancelled') {
+      setToast({
+        text: `Cannot generate an AWB for cancelled order ${ord.id}.`,
+        type: 'error',
+      });
+      return;
+    }
+
+    const orderKey = ord.orderNumber || ord.id;
+    if (awbGeneratingId === ord.id || inFlightAwbOrdersRef.current.has(orderKey)) {
+      return;
+    }
+
+    inFlightAwbOrdersRef.current.add(orderKey);
+    setAwbGeneratingId(ord.id);
+    try {
+      const res = await generateOrderAwbApi(orderKey);
 
       if (res?.success && res.waybill) {
         setOrders((prev) =>
           prev.map((o) =>
             o.id === ord.id || o.orderNumber === ord.orderNumber
-              ? {
-                ...o,
-                awbNumber: res.waybill,
-                carrier: 'Delhivery Express Priority',
-                status: 'Shipped',
-                trackingUrl: res.trackingUrl,
-              }
-              : o
-          )
+              ? res.order
+                ? normalizeOrder(res.order)
+                : {
+                    ...o,
+                    awbNumber: res.waybill,
+                    carrier: res.carrier || 'Delhivery Express Priority',
+                    status: 'Shipped',
+                    trackingUrl: res.trackingUrl,
+                  }
+              : o,
+          ),
         );
         setToast({
-          text: `Order dispatched to Delhivery One! Live AWB: ${res.waybill}`,
+          text: res.alreadyExists
+            ? `AWB ${res.waybill} already generated for order ${ord.id}.`
+            : res.recovered
+              ? `Recovered active Delhivery AWB ${res.waybill} for order ${ord.id}.`
+              : `AWB generated & order manifested for delivery! Live AWB: ${res.waybill}`,
           type: 'success',
         });
       } else {
+        if (res?.order) {
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.id === ord.id || o.orderNumber === ord.orderNumber ? normalizeOrder(res.order) : o,
+            ),
+          );
+        }
         setToast({
-          text: `Delhivery Notice: ${res?.error || 'Manifest creation was not completed by Delhivery.'}`,
+          text: `Delhivery AWB Error: ${res?.error || 'Manifest creation was not completed. Please retry.'}`,
           type: 'error',
         });
       }
@@ -525,6 +552,7 @@ export function AdminDashboard() {
         type: 'error',
       });
     } finally {
+      inFlightAwbOrdersRef.current.delete(orderKey);
       setAwbGeneratingId(null);
     }
   };
@@ -1101,7 +1129,11 @@ export function AdminDashboard() {
                                 ? 'bg-emerald-light text-emerald-accent'
                                 : ord.status === 'Shipped'
                                   ? 'bg-blue-50 text-blue-700'
-                                  : 'bg-amber-50 text-amber-700'
+                                  : ord.status === 'Cancelled'
+                                    ? 'bg-red-50 text-red-700'
+                                    : ord.status === 'Confirmed'
+                                      ? 'bg-plum/10 text-plum'
+                                      : 'bg-amber-50 text-amber-700'
                                 }`}
                             >
                               {ord.status}
@@ -1165,7 +1197,7 @@ export function AdminDashboard() {
 
                 {/* Filter Pills */}
                 <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
-                  {['All', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map((status) => (
+                  {['All', 'Pending Confirmation', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map((status) => (
                     <button
                       key={status}
                       onClick={() => setOrderFilter(status)}
@@ -1219,22 +1251,39 @@ export function AdminDashboard() {
                           </td>
                         </tr>
                       ) : (
-                        orders.map((ord) => (
+                        orders.map((ord) => {
+                          const hasAwb =
+                            Boolean(ord.awbNumber) &&
+                            ord.awbNumber !== 'BD-PENDING' &&
+                            !String(ord.awbNumber).startsWith('PENDING');
+                          const hasAwbError = Boolean(ord.shipment?.error && !hasAwb);
+                          return (
                           <tr key={ord.id} className="hover:bg-[#FAF7F5] transition-colors">
                             <td className="p-4">
                               <p className="font-mono font-bold text-plum">{ord.id}</p>
                               <p className="text-[10px] text-charcoal-muted mt-0.5">{ord.date}</p>
-                              {ord.awbNumber && ord.awbNumber !== 'BD-PENDING' && !ord.awbNumber.startsWith('PENDING') ? (
+                              {hasAwb ? (
                                 <button
                                   onClick={() => openTrackingModal(ord.awbNumber, ord.id)}
-                                  className="text-[10px] text-gold hover:text-plum font-mono font-semibold mt-1 flex items-center gap-1 group transition-colors"
+                                  className="text-[10px] text-gold hover:text-plum font-mono font-semibold mt-1 flex items-center gap-1 group transition-colors cursor-pointer"
                                   title="View live Delhivery tracking"
                                 >
                                   <span>AWB: {ord.awbNumber}</span>
                                   <ExternalLink className="w-2.5 h-2.5 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
                                 </button>
+                              ) : ord.status === 'Pending Confirmation' ? (
+                                <p className="text-[10px] text-amber-700 font-mono mt-1">AWB: Awaiting Confirmation</p>
+                              ) : hasAwbError ? (
+                                <p
+                                  className="text-[10px] text-red-600 font-mono mt-1 truncate max-w-[170px]"
+                                  title={ord.shipment?.error}
+                                >
+                                  AWB Failed: {ord.shipment?.error}
+                                </p>
+                              ) : ord.status === 'Cancelled' ? (
+                                <p className="text-[10px] text-charcoal-subtle font-mono mt-1">AWB: Cancelled</p>
                               ) : (
-                                <p className="text-[10px] text-charcoal-muted font-mono mt-1">AWB: Pending</p>
+                                <p className="text-[10px] text-charcoal-muted font-mono mt-1">AWB: Not Generated</p>
                               )}
                             </td>
 
@@ -1280,18 +1329,21 @@ export function AdminDashboard() {
 
                             <td className="p-4">
                               <span
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 ${ord.status === 'Delivered'
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap ${ord.status === 'Delivered'
                                   ? 'bg-emerald-light text-emerald-accent'
                                   : ord.status === 'Shipped'
                                     ? 'bg-blue-50 text-blue-700'
                                     : ord.status === 'Cancelled'
                                       ? 'bg-red-50 text-red-700'
-                                      : 'bg-amber-50 text-amber-700'
+                                      : ord.status === 'Confirmed'
+                                        ? 'bg-plum/10 text-plum'
+                                        : 'bg-amber-50 text-amber-800 border border-amber-200'
                                   }`}
                               >
                                 {ord.status === 'Delivered' && <CheckCircle2 className="w-3 h-3" />}
                                 {ord.status === 'Shipped' && <Truck className="w-3 h-3" />}
-                                {ord.status === 'Confirmed' && <Clock className="w-3 h-3" />}
+                                {ord.status === 'Confirmed' && <CheckCircle2 className="w-3 h-3" />}
+                                {ord.status === 'Pending Confirmation' && <Clock className="w-3 h-3" />}
                                 {ord.status === 'Cancelled' && <AlertCircle className="w-3 h-3" />}
                                 {ord.status}
                               </span>
@@ -1309,33 +1361,70 @@ export function AdminDashboard() {
                                   <span>Invoice</span>
                                 </button>
 
-                                <button
-                                  onClick={() => handleDelhiveryShipment(ord)}
-                                  disabled={awbGeneratingId === ord.id}
-                                  className="px-2.5 py-1.5 bg-[#FAF7F5] hover:bg-plum/10 border border-plum/30 text-plum rounded-md text-[11px] font-semibold transition-colors flex items-center gap-1 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
-                                  title={
-                                    ord.awbNumber && ord.awbNumber.trim().length > 0
-                                      ? 'View Delhivery live tracking status'
-                                      : 'Generate Delhivery Airway Bill & Dispatch Manifest'
-                                  }
-                                >
-                                  {awbGeneratingId === ord.id ? (
-                                    <>
-                                      <Loader2 className="w-3 h-3 text-plum animate-spin" />
-                                      <span>Manifesting...</span>
-                                    </>
-                                  ) : ord.awbNumber && ord.awbNumber.trim().length > 0 ? (
-                                    <>
-                                      <Truck className="w-3 h-3 text-plum" />
-                                      <span>Track AWB</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Truck className="w-3 h-3 text-plum" />
-                                      <span>Delhivery AWB</span>
-                                    </>
-                                  )}
-                                </button>
+                                {ord.status === 'Pending Confirmation' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateOrderStatus(ord.id, 'CONFIRMED')}
+                                    disabled={statusUpdatingId === ord.id}
+                                    className="px-2.5 py-1.5 bg-plum hover:bg-plum-hover text-white rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Confirm this order to enable Delhivery AWB generation"
+                                  >
+                                    {statusUpdatingId === ord.id ? (
+                                      <>
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                        <span>Confirming...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <CheckCircle2 className="w-3 h-3" />
+                                        <span>Confirm Order</span>
+                                      </>
+                                    )}
+                                  </button>
+                                ) : hasAwb ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDelhiveryShipment(ord)}
+                                    className="px-2.5 py-1.5 bg-[#FAF7F5] hover:bg-plum/10 border border-plum/30 text-plum rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                                    title="View Delhivery live tracking status"
+                                  >
+                                    <Truck className="w-3 h-3 text-plum" />
+                                    <span>Track AWB</span>
+                                  </button>
+                                ) : ord.status !== 'Cancelled' && ord.status !== 'Delivered' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDelhiveryShipment(ord)}
+                                    disabled={awbGeneratingId === ord.id}
+                                    className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${
+                                      hasAwbError
+                                        ? 'bg-red-50 hover:bg-red-100 border border-red-300 text-red-700'
+                                        : 'bg-[#5A3859] hover:bg-[#6D436C] text-white'
+                                    }`}
+                                    title={
+                                      hasAwbError
+                                        ? `Previous Delhivery attempt failed: ${ord.shipment?.error}. Click to retry.`
+                                        : 'Generate Delhivery Airway Bill & Deliver Order'
+                                    }
+                                  >
+                                    {awbGeneratingId === ord.id ? (
+                                      <>
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                        <span>Generating AWB...</span>
+                                      </>
+                                    ) : hasAwbError ? (
+                                      <>
+                                        <RefreshCw className="w-3 h-3" />
+                                        <span>Retry Generate AWB</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Truck className="w-3 h-3" />
+                                        <span>Generate AWB / Deliver Order</span>
+                                      </>
+                                    )}
+                                  </button>
+                                ) : null}
 
                                 {ord.status === 'Delivered' ? (
                                   <span
@@ -1346,20 +1435,36 @@ export function AdminDashboard() {
                                   </span>
                                 ) : (
                                   <select
-                                    value={ord.status === 'Cancelled' ? 'Cancelled' : 'Confirmed'}
+                                    value={
+                                      ord.status === 'Cancelled'
+                                        ? 'Cancelled'
+                                        : ord.status === 'Pending Confirmation'
+                                          ? 'Pending Confirmation'
+                                          : ord.status === 'Shipped'
+                                            ? 'Shipped'
+                                            : 'Confirmed'
+                                    }
                                     disabled={statusUpdatingId === ord.id}
                                     onChange={(e) => updateOrderStatus(ord.id, e.target.value)}
-                                    title="Confirmed: active order (live shipping status syncs via Delhivery) | Cancelled: cancel Delhivery AWB & notify customer"
+                                    title="Manage order status or cancel order"
                                     className="px-2.5 py-1.5 bg-white border border-border rounded-md text-[11px] text-charcoal focus:outline-none focus:border-plum font-medium shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                   >
-                                    <option value="Confirmed">Confirmed</option>
+                                    {ord.status === 'Pending Confirmation' && (
+                                      <option value="Pending Confirmation">Pending Confirmation</option>
+                                    )}
+                                    {ord.status === 'Shipped' ? (
+                                      <option value="Shipped">Shipped</option>
+                                    ) : (
+                                      <option value="Confirmed">Confirmed</option>
+                                    )}
                                     <option value="Cancelled">Cancelled</option>
                                   </select>
                                 )}
                               </div>
                             </td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

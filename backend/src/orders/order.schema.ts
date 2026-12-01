@@ -48,8 +48,11 @@ export class Order {
   @Prop({ default: 'PAID' })
   paymentStatus: string;
 
-  @Prop({ default: 'CONFIRMED', index: true })
+  @Prop({ default: 'PENDING_CONFIRMATION', index: true })
   orderStatus: string;
+
+  @Prop({ type: Date, default: null })
+  awbLockUntil?: Date | null;
 
   @Prop()
   cashfreeOrderId?: string;

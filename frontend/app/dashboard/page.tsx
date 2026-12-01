@@ -6,6 +6,31 @@ import { ArrowRight, Package, CreditCard, Heart, MapPin, Award, Truck, Copy, Che
 import { useAuthStore } from '@/store/auth-store';
 import { fetchUserOrders } from '@/lib/api';
 
+const resolveOrderAwb = (order: any): string => {
+  const awb = (order?.awbNumber || order?.shipment?.awb || '').toString().trim();
+  if (!awb || awb === 'BD-PENDING' || awb.startsWith('PENDING')) return '';
+  return awb;
+};
+
+const formatOrderStatus = (raw?: string): string => {
+  const s = (raw || 'PENDING_CONFIRMATION').toString().trim().toUpperCase().replace(/\s+/g, '_');
+  if (s === 'PENDING_CONFIRMATION' || s === 'PENDING') return 'Pending Confirmation';
+  if (s === 'CONFIRMED') return 'Confirmed';
+  if (s === 'SHIPPED' || s === 'DISPATCHED') return 'Shipped';
+  if (s === 'DELIVERED') return 'Delivered';
+  if (s === 'CANCELLED' || s === 'CANCELED') return 'Cancelled';
+  return raw || 'Pending Confirmation';
+};
+
+const getOrderStatusBadgeClass = (raw?: string): string => {
+  const label = formatOrderStatus(raw);
+  if (label === 'Delivered') return 'bg-emerald-light text-emerald-accent';
+  if (label === 'Shipped') return 'bg-blue-50 text-blue-700';
+  if (label === 'Cancelled') return 'bg-red-50 text-red-700';
+  if (label === 'Confirmed') return 'bg-plum/10 text-plum';
+  return 'bg-amber-50 text-amber-800 border border-amber-200';
+};
+
 export default function DashboardOverview() {
   const { user } = useAuthStore();
   const [latestOrder, setLatestOrder] = useState<any | null>(null);
@@ -76,8 +101,8 @@ export default function DashboardOverview() {
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-sans font-bold text-lg text-charcoal">Latest Order</h3>
               {latestOrder && (
-                <span className="px-2.5 py-1 bg-emerald-light text-emerald-accent text-[10px] font-bold uppercase tracking-wider rounded-sm">
-                  {latestOrder.orderStatus || 'CONFIRMED'}
+                <span className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-sm ${getOrderStatusBadgeClass(latestOrder.orderStatus)}`}>
+                  {formatOrderStatus(latestOrder.orderStatus)}
                 </span>
               )}
             </div>
@@ -107,40 +132,45 @@ export default function DashboardOverview() {
                     : 'Recently'}{' '}
                   • <strong className="text-plum">₹{(latestOrder.total || 0).toLocaleString('en-IN')}</strong>
                 </p>
-                <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1 text-[11px] text-charcoal-muted font-medium">
-                    <Truck className="w-3.5 h-3.5 text-plum" /> Tracking ID:
-                  </span>
-                  {latestOrder.awbNumber || latestOrder.shipment?.awb ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <code className="font-mono text-xs font-bold text-charcoal bg-[#FAF7F5] px-2 py-0.5 rounded border border-border">
-                        {latestOrder.awbNumber || latestOrder.shipment?.awb}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const awb = latestOrder.awbNumber || latestOrder.shipment?.awb;
-                          if (!awb) return;
-                          navigator.clipboard.writeText(awb);
-                          setCopiedAwb(true);
-                          setTimeout(() => setCopiedAwb(false), 2000);
-                        }}
-                        className="p-1 text-charcoal-muted hover:text-plum transition cursor-pointer"
-                        title="Copy Tracking ID"
-                      >
-                        {copiedAwb ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </span>
-                  ) : (
-                    <span className="text-[11px] font-mono text-charcoal-muted">
-                      Pending Dispatch Allocation
-                    </span>
-                  )}
-                </div>
+                {(() => {
+                  const latestAwb = resolveOrderAwb(latestOrder);
+                  return (
+                    <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-charcoal-muted font-medium">
+                        <Truck className="w-3.5 h-3.5 text-plum" /> Tracking ID:
+                      </span>
+                      {latestAwb ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <code className="font-mono text-xs font-bold text-charcoal bg-[#FAF7F5] px-2 py-0.5 rounded border border-border">
+                            {latestAwb}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(latestAwb);
+                              setCopiedAwb(true);
+                              setTimeout(() => setCopiedAwb(false), 2000);
+                            }}
+                            className="p-1 text-charcoal-muted hover:text-plum transition cursor-pointer"
+                            title="Copy Tracking ID"
+                          >
+                            {copiedAwb ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-mono text-charcoal-muted">
+                          {formatOrderStatus(latestOrder.orderStatus) === 'Pending Confirmation'
+                            ? 'Awaiting confirmation'
+                            : 'Awaiting AWB generation'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               <div className="space-y-1 mb-6">
@@ -150,16 +180,27 @@ export default function DashboardOverview() {
             )}
           </div>
 
-          <Link
-            href={
-              latestOrder
-                ? `/dashboard/orders?track=${encodeURIComponent(latestOrder.orderNumber)}`
-                : '/shop'
-            }
-            className="inline-flex items-center justify-center w-full sm:w-auto px-5 py-2.5 border border-[#5A3859] text-[#5A3859] hover:bg-[#5A3859] hover:text-white transition-colors text-xs font-bold uppercase tracking-widest rounded-sm"
-          >
-            {latestOrder ? 'Track Order' : 'Explore Formulations'}
-          </Link>
+          {(() => {
+            const latestAwb = latestOrder ? resolveOrderAwb(latestOrder) : '';
+            return (
+              <Link
+                href={
+                  latestOrder && latestAwb
+                    ? `/dashboard/orders?track=${encodeURIComponent(latestOrder.orderNumber)}`
+                    : latestOrder
+                      ? '/dashboard/orders'
+                      : '/shop'
+                }
+                className="inline-flex items-center justify-center w-full sm:w-auto px-5 py-2.5 border border-[#5A3859] text-[#5A3859] hover:bg-[#5A3859] hover:text-white transition-colors text-xs font-bold uppercase tracking-widest rounded-sm"
+              >
+                {latestOrder
+                  ? latestAwb
+                    ? 'Track Order'
+                    : 'View Order'
+                  : 'Explore Formulations'}
+              </Link>
+            );
+          })()}
         </div>
       </div>
 
