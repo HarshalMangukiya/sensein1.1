@@ -359,14 +359,16 @@ export class ContentService implements OnModuleInit {
           bannerData.slides = [
             {
               id: 'slide-1',
-              badge: bannerData.badge || '',
-              title: bannerData.title || DEFAULT_HERO_BANNER.title,
-              subtitle: bannerData.subtitle || DEFAULT_HERO_BANNER.subtitle,
-              ctaText: bannerData.ctaText || DEFAULT_HERO_BANNER.ctaText,
-              ctaLink: bannerData.ctaLink || DEFAULT_HERO_BANNER.ctaLink,
+              badge: bannerData.badge ?? '',
+              title: bannerData.title ?? DEFAULT_HERO_BANNER.title,
+              subtitle: bannerData.subtitle ?? DEFAULT_HERO_BANNER.subtitle,
+              ctaText: bannerData.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
+              ctaLink: bannerData.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
               imageUrl: bannerData.imageUrl || DEFAULT_HERO_BANNER.imageUrl,
               overlayDarkness: bannerData.overlayDarkness !== undefined ? bannerData.overlayDarkness : 40,
               textAlign: bannerData.textAlign || 'center',
+              showContent: bannerData.showContent !== undefined ? bannerData.showContent : true,
+              showCta: bannerData.showCta !== undefined ? bannerData.showCta : true,
               isActive: true,
             },
           ];
@@ -392,14 +394,16 @@ export class ContentService implements OnModuleInit {
     // If slides are provided, synchronize top-level fields with the first slide for backwards compatibility
     if (dto.slides && Array.isArray(dto.slides) && dto.slides.length > 0) {
       const first = dto.slides[0];
-      payload.title = first.title || payload.title || DEFAULT_HERO_BANNER.title;
-      payload.subtitle = first.subtitle || payload.subtitle || DEFAULT_HERO_BANNER.subtitle;
+      payload.title = first.title ?? payload.title ?? '';
+      payload.subtitle = first.subtitle ?? payload.subtitle ?? '';
       payload.imageUrl = first.imageUrl || payload.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
       if (first.badge !== undefined) payload.badge = first.badge;
-      if (first.ctaText) payload.ctaText = first.ctaText;
-      if (first.ctaLink) payload.ctaLink = first.ctaLink;
+      if (first.ctaText !== undefined) payload.ctaText = first.ctaText;
+      if (first.ctaLink !== undefined) payload.ctaLink = first.ctaLink;
       if (first.overlayDarkness !== undefined) payload.overlayDarkness = first.overlayDarkness;
       if (first.textAlign) payload.textAlign = first.textAlign;
+      if (first.showContent !== undefined) payload.showContent = first.showContent;
+      if (first.showCta !== undefined) payload.showCta = first.showCta;
     }
 
     try {

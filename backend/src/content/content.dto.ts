@@ -7,14 +7,14 @@ export class BannerSlideDto {
   @ApiPropertyOptional({ example: 'OFFICIAL SENSEIN® PARIS' })
   badge?: string;
 
-  @ApiProperty({ example: 'SALON LUXURY RE-ENGINEERED' })
-  title: string;
+  @ApiPropertyOptional({ example: 'SALON LUXURY RE-ENGINEERED' })
+  title?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example:
       'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.',
   })
-  subtitle: string;
+  subtitle?: string;
 
   @ApiPropertyOptional({ example: 'EXPLORE COLLECTION' })
   ctaText?: string;
@@ -22,17 +22,23 @@ export class BannerSlideDto {
   @ApiPropertyOptional({ example: '/shop' })
   ctaLink?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example:
       'https://res.cloudinary.com/dqddawu42/image/upload/v1789820352/sensein/hero/sensein-perfume-bottle.jpg',
   })
-  imageUrl: string;
+  imageUrl?: string;
 
   @ApiPropertyOptional({ example: 40 })
   overlayDarkness?: number;
 
   @ApiPropertyOptional({ example: 'center' })
   textAlign?: string;
+
+  @ApiPropertyOptional({ example: true })
+  showContent?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  showCta?: boolean;
 
   @ApiPropertyOptional({ example: true })
   isActive?: boolean;
@@ -42,14 +48,14 @@ export class UpdateBannerDto {
   @ApiPropertyOptional({ example: 'OFFICIAL SENSEIN® PARIS' })
   badge?: string;
 
-  @ApiProperty({ example: 'SALON LUXURY RE-ENGINEERED' })
-  title: string;
+  @ApiPropertyOptional({ example: 'SALON LUXURY RE-ENGINEERED' })
+  title?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example:
       'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.',
   })
-  subtitle: string;
+  subtitle?: string;
 
   @ApiPropertyOptional({ example: 'EXPLORE COLLECTION' })
   ctaText?: string;
@@ -57,17 +63,23 @@ export class UpdateBannerDto {
   @ApiPropertyOptional({ example: '/shop' })
   ctaLink?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example:
       'https://res.cloudinary.com/dqddawu42/image/upload/v1789820352/sensein/hero/sensein-perfume-bottle.jpg',
   })
-  imageUrl: string;
+  imageUrl?: string;
 
   @ApiPropertyOptional({ example: 40 })
   overlayDarkness?: number;
 
   @ApiPropertyOptional({ example: 'center' })
   textAlign?: string;
+
+  @ApiPropertyOptional({ example: true })
+  showContent?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  showCta?: boolean;
 
   @ApiPropertyOptional({ example: true })
   showArc?: boolean;

@@ -52,7 +52,10 @@ export function HomePageClient({
     }
   }, [initialProducts]);
   const [banner, setBanner] = useState<HeroBannerConfig>(() => {
-    if (initialBanner && initialBanner.title) {
+    if (
+      initialBanner &&
+      (initialBanner.imageUrl || (Array.isArray(initialBanner.slides) && initialBanner.slides.length > 0))
+    ) {
       return initialBanner;
     }
     return DEFAULT_HERO_BANNER;
@@ -77,10 +80,12 @@ export function HomePageClient({
         {
           id: 'slide-1',
           badge: banner.badge,
-          title: banner.title || DEFAULT_HERO_BANNER.title,
-          subtitle: banner.subtitle || DEFAULT_HERO_BANNER.subtitle,
-          ctaText: banner.ctaText || DEFAULT_HERO_BANNER.ctaText,
-          ctaLink: banner.ctaLink || DEFAULT_HERO_BANNER.ctaLink,
+          title: banner.title ?? DEFAULT_HERO_BANNER.title,
+          subtitle: banner.subtitle ?? DEFAULT_HERO_BANNER.subtitle,
+          ctaText: banner.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
+          ctaLink: banner.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
+          showContent: banner.showContent !== undefined ? banner.showContent : true,
+          showCta: banner.showCta !== undefined ? banner.showCta : true,
           imageUrl: banner.imageUrl || DEFAULT_HERO_BANNER.imageUrl,
           overlayDarkness: banner.overlayDarkness ?? 40,
           textAlign: banner.textAlign || 'center',
@@ -363,28 +368,53 @@ export function HomePageClient({
                       : 'items-center text-center'
                     }`}
                 >
-                  {slide.badge && (
-                    <span className="inline-block text-[10px] sm:text-xs uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/40 backdrop-blur-md px-3.5 py-1 rounded-full border border-gold/30 mb-4 drop-shadow-md animate-in fade-in duration-500">
-                      {slide.badge}
-                    </span>
+                  {slide.showContent !== false && (
+                    <>
+                      {Boolean((slide.badge || '').trim()) && (
+                        <span className="inline-block text-[10px] sm:text-xs uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/40 backdrop-blur-md px-3.5 py-1 rounded-full border border-gold/30 mb-4 drop-shadow-md animate-in fade-in duration-500">
+                          {slide.badge}
+                        </span>
+                      )}
+
+                      {Boolean((slide.title || '').trim()) && (
+                        <h1 className="font-display text-3xl sm:text-5xl lg:text-[56px] font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-2 duration-500">
+                          {slide.title}
+                        </h1>
+                      )}
+
+                      {Boolean((slide.subtitle || '').trim()) && (
+                        <p
+                          className={`${
+                            Boolean((slide.badge || '').trim()) || Boolean((slide.title || '').trim())
+                              ? 'mt-4 sm:mt-5 '
+                              : ''
+                          }text-xs sm:text-sm md:text-base text-white/90 font-light max-w-xl mx-auto leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-3 duration-700`}
+                        >
+                          {slide.subtitle}
+                        </p>
+                      )}
+                    </>
                   )}
 
-                  <h1 className="font-display text-3xl sm:text-5xl lg:text-[56px] font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-2 duration-500">
-                    {slide.title}
-                  </h1>
-
-                  <p className="mt-4 sm:mt-5 text-xs sm:text-sm md:text-base text-white/90 font-light max-w-xl mx-auto leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-3 duration-700">
-                    {slide.subtitle}
-                  </p>
-
-                  <div className="mt-7 sm:mt-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-                    <Link
-                      href={slide.ctaLink || '/shop'}
-                      className="inline-flex items-center justify-center px-8 py-3.5 sm:px-10 sm:py-4 bg-[#5A3859] hover:bg-[#6D436C] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl hover:shadow-[0_10px_25px_-5px_rgba(90,56,89,0.5)] transform hover:-translate-y-0.5 active:translate-y-0"
+                  {slide.showCta !== false && Boolean((slide.ctaText || '').trim()) && (
+                    <div
+                      className={`${
+                        slide.showContent !== false &&
+                        (Boolean((slide.badge || '').trim()) ||
+                          Boolean((slide.title || '').trim()) ||
+                          Boolean((slide.subtitle || '').trim()))
+                          ? 'mt-7 sm:mt-8 '
+                          : ''
+                      }animate-in fade-in slide-in-from-bottom-4 duration-700`}
                     >
-                      {slide.ctaText || 'EXPLORE COLLECTION'}
-                    </Link>
-                  </div>
+                      <Link
+                        href={(slide.ctaLink || '').trim() || '/shop'}
+                        className="inline-flex items-center justify-center px-8 py-3.5 sm:px-10 sm:py-4 bg-[#5A3859] hover:bg-[#6D436C] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl hover:shadow-[0_10px_25px_-5px_rgba(90,56,89,0.5)] transform hover:-translate-y-0.5 active:translate-y-0"
+                      >
+                        {slide.ctaText}
+                      </Link>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

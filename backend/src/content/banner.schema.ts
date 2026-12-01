@@ -11,11 +11,10 @@ export class BannerSlide {
   @Prop({ default: '' })
   badge: string;
 
-  @Prop({ required: true, default: 'SALON LUXURY RE-ENGINEERED' })
+  @Prop({ default: 'SALON LUXURY RE-ENGINEERED' })
   title: string;
 
   @Prop({
-    required: true,
     default:
       'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.',
   })
@@ -40,6 +39,12 @@ export class BannerSlide {
   textAlign: string;
 
   @Prop({ default: true })
+  showContent: boolean;
+
+  @Prop({ default: true })
+  showCta: boolean;
+
+  @Prop({ default: true })
   isActive: boolean;
 }
 
@@ -53,11 +58,10 @@ export class Banner {
   @Prop({ default: 'OFFICIAL SENSEIN® PARIS' })
   badge: string;
 
-  @Prop({ required: true, default: 'SALON LUXURY RE-ENGINEERED' })
+  @Prop({ default: 'SALON LUXURY RE-ENGINEERED' })
   title: string;
 
   @Prop({
-    required: true,
     default:
       'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.',
   })
@@ -80,6 +84,12 @@ export class Banner {
 
   @Prop({ default: 'center' })
   textAlign: string;
+
+  @Prop({ default: true })
+  showContent: boolean;
+
+  @Prop({ default: true })
+  showCta: boolean;
 
   @Prop({ default: true })
   showArc: boolean;

@@ -8,7 +8,10 @@ let cachedHeroBanner: any = null;
 
 export async function GET(req: NextRequest) {
   // If we already have the custom uploaded banner cached in server memory, serve instantly
-  if (cachedHeroBanner && cachedHeroBanner.title) {
+  if (
+    cachedHeroBanner &&
+    (cachedHeroBanner.imageUrl || (Array.isArray(cachedHeroBanner.slides) && cachedHeroBanner.slides.length > 0))
+  ) {
     return NextResponse.json(cachedHeroBanner, {
       headers: {
         'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
@@ -28,7 +31,7 @@ export async function GET(req: NextRequest) {
 
     if (res.ok) {
       const data = await res.json();
-      if (data && data.title) {
+      if (data && (data.imageUrl || (Array.isArray(data.slides) && data.slides.length > 0))) {
         cachedHeroBanner = data;
         return NextResponse.json(data, {
           headers: {

@@ -8,6 +8,7 @@ import {
   Check,
   RotateCcw,
   Eye,
+  EyeOff,
   Link2,
   Type,
   Sliders,
@@ -178,6 +179,8 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
         if (field === 'ctaLink') nextBanner.ctaLink = value;
         if (field === 'overlayDarkness') nextBanner.overlayDarkness = value;
         if (field === 'textAlign') nextBanner.textAlign = value;
+        if (field === 'showContent') nextBanner.showContent = value;
+        if (field === 'showCta') nextBanner.showCta = value;
       }
       return nextBanner;
     });
@@ -203,6 +206,8 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
       imageUrl: DEFAULT_HERO_BANNER.imageUrl,
       overlayDarkness: 40,
       textAlign: 'center',
+      showContent: true,
+      showCta: true,
       isActive: true,
     };
 
@@ -224,7 +229,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
     const cloned: HeroBannerSlide = {
       ...target,
       id: `slide-${Date.now()}`,
-      title: `${target.title} (Copy)`,
+      title: target.title ? `${target.title} (Copy)` : '',
     };
     const updated = [...slides];
     updated.splice(index + 1, 0, cloned);
@@ -254,6 +259,8 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
               badge: updated[0].badge,
               ctaText: updated[0].ctaText,
               ctaLink: updated[0].ctaLink,
+              showContent: updated[0].showContent,
+              showCta: updated[0].showCta,
             }
           : {}),
       }));
@@ -281,6 +288,8 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
             badge: list[0].badge,
             ctaText: list[0].ctaText,
             ctaLink: list[0].ctaLink,
+            showContent: list[0].showContent,
+            showCta: list[0].showCta,
           }
         : {}),
     }));
@@ -334,12 +343,14 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
       const payload: HeroBannerConfig = {
         ...banner,
         slides,
-        title: slides[0]?.title || banner.title,
-        subtitle: slides[0]?.subtitle || banner.subtitle,
+        title: slides[0]?.title ?? banner.title ?? '',
+        subtitle: slides[0]?.subtitle ?? banner.subtitle ?? '',
         imageUrl: slides[0]?.imageUrl || banner.imageUrl,
-        badge: slides[0]?.badge || banner.badge,
-        ctaText: slides[0]?.ctaText || banner.ctaText,
-        ctaLink: slides[0]?.ctaLink || banner.ctaLink,
+        badge: slides[0]?.badge ?? banner.badge ?? '',
+        ctaText: slides[0]?.ctaText ?? banner.ctaText ?? '',
+        ctaLink: slides[0]?.ctaLink ?? banner.ctaLink ?? '',
+        showContent: slides[0]?.showContent !== undefined ? slides[0].showContent : true,
+        showCta: slides[0]?.showCta !== undefined ? slides[0].showCta : true,
       };
 
       const updated = await updateHeroBannerApi(payload);
@@ -856,26 +867,51 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                         : 'items-center text-center'
                     }`}
                   >
-                    {previewSlide.badge && (
-                      <span className="inline-block text-[9px] sm:text-[10px] uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/50 backdrop-blur-md px-3 py-1 rounded-full border border-gold/30 mb-3 drop-shadow-md">
-                        {previewSlide.badge}
-                      </span>
+                    {previewSlide.showContent !== false && (
+                      <>
+                        {Boolean((previewSlide.badge || '').trim()) && (
+                          <span className="inline-block text-[9px] sm:text-[10px] uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/50 backdrop-blur-md px-3 py-1 rounded-full border border-gold/30 mb-3 drop-shadow-md">
+                            {previewSlide.badge}
+                          </span>
+                        )}
+
+                        {Boolean((previewSlide.title || '').trim()) && (
+                          <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
+                            {previewSlide.title}
+                          </h1>
+                        )}
+
+                        {Boolean((previewSlide.subtitle || '').trim()) && (
+                          <p
+                            className={`${
+                              Boolean((previewSlide.badge || '').trim()) ||
+                              Boolean((previewSlide.title || '').trim())
+                                ? 'mt-3 '
+                                : ''
+                            }text-xs sm:text-sm text-white/90 font-light max-w-lg leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]`}
+                          >
+                            {previewSlide.subtitle}
+                          </p>
+                        )}
+                      </>
                     )}
 
-                    <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
-                      {previewSlide.title || 'SALON LUXURY RE-ENGINEERED'}
-                    </h1>
-
-                    <p className="mt-3 text-xs sm:text-sm text-white/90 font-light max-w-lg leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-                      {previewSlide.subtitle ||
-                        'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.'}
-                    </p>
-
-                    <div className="mt-6">
-                      <span className="inline-flex items-center justify-center px-6 py-2.5 sm:px-8 sm:py-3 bg-[#5A3859] hover:bg-[#6D436C] text-white text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl">
-                        {previewSlide.ctaText || 'EXPLORE COLLECTION'}
-                      </span>
-                    </div>
+                    {previewSlide.showCta !== false && Boolean((previewSlide.ctaText || '').trim()) && (
+                      <div
+                        className={
+                          previewSlide.showContent !== false &&
+                          (Boolean((previewSlide.badge || '').trim()) ||
+                            Boolean((previewSlide.title || '').trim()) ||
+                            Boolean((previewSlide.subtitle || '').trim()))
+                            ? 'mt-6'
+                            : ''
+                        }
+                      >
+                        <span className="inline-flex items-center justify-center px-6 py-2.5 sm:px-8 sm:py-3 bg-[#5A3859] hover:bg-[#6D436C] text-white text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl">
+                          {previewSlide.ctaText}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {slides.length > 1 && (
@@ -942,7 +978,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                   #{selectedSlideIndex + 1}
                 </span>
                 <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
-                  Editing Banner Slide #{selectedSlideIndex + 1}: &ldquo;{currentSlide.title}&rdquo;
+                  Editing Banner Slide #{selectedSlideIndex + 1}: &ldquo;{currentSlide.title || 'Untitled Slide'}&rdquo;
                 </h3>
               </div>
 
@@ -962,51 +998,88 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 space-y-6">
                 <div className="p-6 bg-white border border-border rounded-2xl space-y-5 shadow-xs">
-                  <div className="flex items-center gap-2 border-b border-border/80 pb-3">
-                    <Type className="w-4 h-4 text-plum" />
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
-                      Headline & Messaging Content
-                    </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Type className="w-4 h-4 text-plum" />
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
+                        Headline & Messaging Content
+                      </h3>
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer select-none px-3 py-1.5 rounded-lg border border-border bg-[#FAF7F5] hover:border-plum/40 transition">
+                      <input
+                        type="checkbox"
+                        checked={currentSlide.showContent !== false}
+                        onChange={(e) => handleSlideChange('showContent', e.target.checked)}
+                        className="w-3.5 h-3.5 accent-plum cursor-pointer rounded"
+                      />
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-charcoal">
+                        {currentSlide.showContent !== false ? (
+                          <>
+                            <Eye className="w-3.5 h-3.5 text-plum" />
+                            <span>Display Portion</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5 text-charcoal-subtle" />
+                            <span className="text-charcoal-muted">Hidden</span>
+                          </>
+                        )}
+                      </span>
+                    </label>
                   </div>
 
-                  <div className="space-y-4">
+                  {currentSlide.showContent === false && (
+                    <div className="px-3.5 py-2 rounded-lg bg-[#FAF7F5] border border-border text-[11px] text-charcoal-muted">
+                      Headline &amp; messaging content is currently <strong>hidden</strong> on the storefront for this slide. Toggle &ldquo;Display Portion&rdquo; on to display it.
+                    </div>
+                  )}
+
+                  <div className={`space-y-4 transition-opacity ${currentSlide.showContent === false ? 'opacity-55' : ''}`}>
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
-                        Top Eyebrow Badge / Tagline
+                        Top Eyebrow Badge / Tagline{' '}
+                        <span className="text-[10px] font-normal normal-case tracking-normal text-charcoal-muted">
+                          (Optional)
+                        </span>
                       </label>
                       <input
                         type="text"
-                        value={currentSlide.badge || ''}
+                        value={currentSlide.badge ?? ''}
                         onChange={(e) => handleSlideChange('badge', e.target.value)}
-                        placeholder="e.g. INTRODUCING THE NEW PACKAGING or OFFICIAL SENSEIN® PARIS"
+                        placeholder="e.g. INTRODUCING THE NEW PACKAGING (leave blank to omit)"
                         className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
                       />
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
-                        Main Headline / Title *
+                        Main Headline / Title{' '}
+                        <span className="text-[10px] font-normal normal-case tracking-normal text-charcoal-muted">
+                          (Optional)
+                        </span>
                       </label>
                       <input
                         type="text"
-                        required
-                        value={currentSlide.title}
+                        value={currentSlide.title ?? ''}
                         onChange={(e) => handleSlideChange('title', e.target.value)}
-                        placeholder="e.g. REPAIR. RESTORE. REVEAL. or SALON LUXURY RE-ENGINEERED"
+                        placeholder="e.g. SALON LUXURY RE-ENGINEERED (leave blank to omit)"
                         className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs font-bold text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
                       />
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
-                        Subheading / Formulation Description *
+                        Subheading / Formulation Description{' '}
+                        <span className="text-[10px] font-normal normal-case tracking-normal text-charcoal-muted">
+                          (Optional)
+                        </span>
                       </label>
                       <textarea
                         rows={3}
-                        required
-                        value={currentSlide.subtitle}
+                        value={currentSlide.subtitle ?? ''}
                         onChange={(e) => handleSlideChange('subtitle', e.target.value)}
-                        placeholder="e.g. Meet the refreshed Damage Hair Repair range for your hair-care routine."
+                        placeholder="e.g. Meet the refreshed Damage Hair Repair range (leave blank to omit)"
                         className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum leading-relaxed"
                       />
                     </div>
@@ -1014,69 +1087,105 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                 </div>
 
                 <div className="p-6 bg-white border border-border rounded-2xl space-y-5 shadow-xs">
-                  <div className="flex items-center gap-2 border-b border-border/80 pb-3">
-                    <Link2 className="w-4 h-4 text-plum" />
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
-                      Call-To-Action (CTA) Button
-                    </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Link2 className="w-4 h-4 text-plum" />
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
+                        Call-To-Action (CTA) Button
+                      </h3>
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer select-none px-3 py-1.5 rounded-lg border border-border bg-[#FAF7F5] hover:border-plum/40 transition">
+                      <input
+                        type="checkbox"
+                        checked={currentSlide.showCta !== false}
+                        onChange={(e) => handleSlideChange('showCta', e.target.checked)}
+                        className="w-3.5 h-3.5 accent-plum cursor-pointer rounded"
+                      />
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-charcoal">
+                        {currentSlide.showCta !== false ? (
+                          <>
+                            <Eye className="w-3.5 h-3.5 text-plum" />
+                            <span>Display Portion</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5 text-charcoal-subtle" />
+                            <span className="text-charcoal-muted">Hidden</span>
+                          </>
+                        )}
+                      </span>
+                    </label>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
-                        Button Label *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={currentSlide.ctaText || 'EXPLORE COLLECTION'}
-                        onChange={(e) => handleSlideChange('ctaText', e.target.value)}
-                        placeholder="e.g. MEET YOUR NEW HAIR CARE"
-                        className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs font-semibold text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
-                      />
+                  {currentSlide.showCta === false && (
+                    <div className="px-3.5 py-2 rounded-lg bg-[#FAF7F5] border border-border text-[11px] text-charcoal-muted">
+                      CTA button is currently <strong>hidden</strong> on the storefront for this slide. Toggle &ldquo;Display Portion&rdquo; on to display it.
+                    </div>
+                  )}
+
+                  <div className={`space-y-4 transition-opacity ${currentSlide.showCta === false ? 'opacity-55' : ''}`}>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
+                          Button Label{' '}
+                          <span className="text-[10px] font-normal normal-case tracking-normal text-charcoal-muted">
+                            (Optional)
+                          </span>
+                        </label>
+                        <input
+                          type="text"
+                          value={currentSlide.ctaText ?? ''}
+                          onChange={(e) => handleSlideChange('ctaText', e.target.value)}
+                          placeholder="e.g. EXPLORE COLLECTION (leave blank to omit)"
+                          className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs font-semibold text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
+                          Destination URL / Route{' '}
+                          <span className="text-[10px] font-normal normal-case tracking-normal text-charcoal-muted">
+                            (Optional)
+                          </span>
+                        </label>
+                        <input
+                          type="text"
+                          value={currentSlide.ctaLink ?? ''}
+                          onChange={(e) => handleSlideChange('ctaLink', e.target.value)}
+                          placeholder="e.g. /shop"
+                          className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs font-mono text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
+                        />
+                      </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-charcoal mb-1">
-                        Destination URL / Route *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={currentSlide.ctaLink || '/shop'}
-                        onChange={(e) => handleSlideChange('ctaLink', e.target.value)}
-                        placeholder="e.g. /shop"
-                        className="w-full px-3.5 py-2.5 bg-white border border-border focus:border-plum rounded-lg text-xs font-mono text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-muted block mb-1.5">
-                      Quick Destination Presets:
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { label: 'All Products (/shop)', link: '/shop' },
-                        { label: "Combo's Zone", link: "/shop?category=Combo's+Zone" },
-                        { label: 'Bestsellers Featured', link: '/shop?collection=Bestsellers' },
-                        { label: 'Hair Styling & Treatment', link: '/shop?category=Hair+Styling+%26+Treatment' },
-                        { label: 'Shampoo', link: '/shop?category=Shampoo' },
-                        { label: 'Hair Perfume', link: '/shop?category=Hair+Perfume' },
-                      ].map((preset, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => handleSlideChange('ctaLink', preset.link)}
-                          className={`px-2.5 py-1 text-[11px] rounded border transition-colors ${
-                            currentSlide.ctaLink === preset.link
-                              ? 'bg-plum text-white border-plum'
-                              : 'bg-[#FAF7F5] text-charcoal hover:border-plum/40 border-border'
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-muted block mb-1.5">
+                        Quick Destination Presets:
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { label: 'All Products (/shop)', link: '/shop' },
+                          { label: "Combo's Zone", link: "/shop?category=Combo's+Zone" },
+                          { label: 'Bestsellers Featured', link: '/shop?collection=Bestsellers' },
+                          { label: 'Hair Styling & Treatment', link: '/shop?category=Hair+Styling+%26+Treatment' },
+                          { label: 'Shampoo', link: '/shop?category=Shampoo' },
+                          { label: 'Hair Perfume', link: '/shop?category=Hair+Perfume' },
+                        ].map((preset, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => handleSlideChange('ctaLink', preset.link)}
+                            className={`px-2.5 py-1 text-[11px] rounded border transition-colors ${
+                              currentSlide.ctaLink === preset.link
+                                ? 'bg-plum text-white border-plum'
+                                : 'bg-[#FAF7F5] text-charcoal hover:border-plum/40 border-border'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>

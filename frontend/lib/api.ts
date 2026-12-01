@@ -62,26 +62,30 @@ export interface ProductItem {
 export interface HeroBannerSlide {
   id: string;
   badge?: string;
-  title: string;
-  subtitle: string;
+  title?: string;
+  subtitle?: string;
   ctaText?: string;
   ctaLink?: string;
   imageUrl: string;
   overlayDarkness?: number;
   textAlign?: 'center' | 'left' | 'right';
+  showContent?: boolean;
+  showCta?: boolean;
   isActive?: boolean;
 }
 
 export interface HeroBannerConfig {
   key?: string;
   badge?: string;
-  title: string;
-  subtitle: string;
-  ctaText: string;
-  ctaLink: string;
+  title?: string;
+  subtitle?: string;
+  ctaText?: string;
+  ctaLink?: string;
   imageUrl: string;
   overlayDarkness?: number;
   textAlign?: 'center' | 'left' | 'right';
+  showContent?: boolean;
+  showCta?: boolean;
   showArc?: boolean;
   isActive?: boolean;
   slides?: HeroBannerSlide[];
@@ -765,11 +769,13 @@ export function getHeroBannerFromStorage(): HeroBannerConfig {
       result.slides = [
         {
           id: 'slide-1',
-          badge: result.badge || '',
-          title: result.title || DEFAULT_HERO_BANNER.title,
-          subtitle: result.subtitle || DEFAULT_HERO_BANNER.subtitle,
-          ctaText: result.ctaText || DEFAULT_HERO_BANNER.ctaText,
-          ctaLink: result.ctaLink || DEFAULT_HERO_BANNER.ctaLink,
+          badge: result.badge ?? '',
+          title: result.title ?? DEFAULT_HERO_BANNER.title,
+          subtitle: result.subtitle ?? DEFAULT_HERO_BANNER.subtitle,
+          ctaText: result.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
+          ctaLink: result.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
+          showContent: result.showContent !== undefined ? result.showContent : true,
+          showCta: result.showCta !== undefined ? result.showCta : true,
           imageUrl: result.imageUrl || DEFAULT_HERO_BANNER.imageUrl,
           overlayDarkness: result.overlayDarkness !== undefined ? result.overlayDarkness : 40,
           textAlign: result.textAlign || 'center',
@@ -814,7 +820,7 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
 
       if (res.ok) {
         const data = await res.json();
-        if (data && data.title) {
+        if (data && (data.imageUrl || (Array.isArray(data.slides) && data.slides.length > 0))) {
           if (
             (data.imageUrl && data.imageUrl.includes('sensein-hair-wax-1.jpg')) ||
             (data.title && data.title.includes('HAUTE SALON')) ||
@@ -835,10 +841,12 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
               {
                 id: 'slide-1',
                 badge: data.badge ?? DEFAULT_HERO_BANNER.badge,
-                title: data.title || DEFAULT_HERO_BANNER.title,
-                subtitle: data.subtitle || DEFAULT_HERO_BANNER.subtitle,
-                ctaText: data.ctaText || DEFAULT_HERO_BANNER.ctaText,
-                ctaLink: data.ctaLink || DEFAULT_HERO_BANNER.ctaLink,
+                title: data.title ?? DEFAULT_HERO_BANNER.title,
+                subtitle: data.subtitle ?? DEFAULT_HERO_BANNER.subtitle,
+                ctaText: data.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
+                ctaLink: data.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
+                showContent: data.showContent !== undefined ? data.showContent : true,
+                showCta: data.showCta !== undefined ? data.showCta : true,
                 imageUrl,
                 overlayDarkness: data.overlayDarkness !== undefined ? data.overlayDarkness : DEFAULT_HERO_BANNER.overlayDarkness,
                 textAlign: data.textAlign || DEFAULT_HERO_BANNER.textAlign,
@@ -849,13 +857,15 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
 
           const merged: HeroBannerConfig = {
             badge: data.badge ?? DEFAULT_HERO_BANNER.badge,
-            title: data.title || DEFAULT_HERO_BANNER.title,
-            subtitle: data.subtitle || DEFAULT_HERO_BANNER.subtitle,
-            ctaText: data.ctaText || DEFAULT_HERO_BANNER.ctaText,
-            ctaLink: data.ctaLink || DEFAULT_HERO_BANNER.ctaLink,
+            title: data.title ?? DEFAULT_HERO_BANNER.title,
+            subtitle: data.subtitle ?? DEFAULT_HERO_BANNER.subtitle,
+            ctaText: data.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
+            ctaLink: data.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
             imageUrl,
             overlayDarkness: data.overlayDarkness !== undefined ? data.overlayDarkness : DEFAULT_HERO_BANNER.overlayDarkness,
             textAlign: data.textAlign || DEFAULT_HERO_BANNER.textAlign,
+            showContent: data.showContent !== undefined ? data.showContent : true,
+            showCta: data.showCta !== undefined ? data.showCta : true,
             showArc: data.showArc !== undefined ? data.showArc : DEFAULT_HERO_BANNER.showArc,
             isActive: data.isActive !== undefined ? data.isActive : true,
             slides,
