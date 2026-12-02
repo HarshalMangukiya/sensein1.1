@@ -68,6 +68,32 @@ import {
 } from '@/lib/api';
 import { PRODUCT_CATEGORIES, isComboCategory, matchesCategory } from '@/lib/categories';
 
+const formatAdminScanTime = (value?: string): string => {
+  if (!value) return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+const dedupeAdminTrackingEvents = (events: any[] = []) => {
+  const seen = new Set<string>();
+  return events.filter((ev) => {
+    const status = String(ev?.status || '').trim().toLowerCase();
+    const location = String(ev?.location || '').trim().toLowerCase();
+    const formattedTime = formatAdminScanTime(ev?.timestamp || ev?.time).trim().toLowerCase();
+    const key = `${status}|${location}|${formattedTime}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
 const normalizeOrder = (ord: any) => {
   const customerName =
     typeof ord.customer === 'string'
@@ -2186,10 +2212,12 @@ export function AdminDashboard() {
                       </span>
                     </div>
                   )}
-                  {trackingModal.data.expectedDelivery && (
+                  {(trackingModal.data.estimatedDelivery || trackingModal.data.expectedDelivery) && (
                     <div className="flex items-center justify-between text-xs px-1">
                       <span className="text-charcoal-muted">Estimated Delivery:</span>
-                      <span className="font-semibold text-plum">{trackingModal.data.expectedDelivery}</span>
+                      <span className="font-semibold text-plum">
+                        {trackingModal.data.estimatedDelivery || trackingModal.data.expectedDelivery}
+                      </span>
                     </div>
                   )}
 
@@ -2199,13 +2227,13 @@ export function AdminDashboard() {
                       Carrier Scans & Events
                     </p>
                     <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                      {(trackingModal.data.events || []).map((ev: any, idx: number) => (
+                      {dedupeAdminTrackingEvents(trackingModal.data.events || []).map((ev: any, idx: number) => (
                         <div key={idx} className="text-xs flex items-start gap-2.5 p-2.5 bg-[#FAF7F5] rounded-lg border border-border/60">
                           <CheckCircle2 className="w-3.5 h-3.5 text-plum flex-shrink-0 mt-0.5" />
                           <div className="flex-1">
                             <p className="font-semibold text-charcoal text-[11px]">{ev.status}</p>
                             <p className="text-[10px] text-charcoal-muted mt-0.5">
-                              {ev.time} {ev.location ? `• ${ev.location}` : ''}
+                              {formatAdminScanTime(ev.timestamp || ev.time)} {ev.location ? `• ${ev.location}` : ''}
                             </p>
                           </div>
                         </div>

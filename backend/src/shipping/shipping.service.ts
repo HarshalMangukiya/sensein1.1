@@ -548,6 +548,60 @@ export class ShippingService implements OnModuleInit {
     }
   }
 
+  private normalizeEventTimeKey(timestamp?: string | Date): string {
+    if (!timestamp) return '';
+    const str = String(timestamp).trim();
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toISOString().slice(0, 16);
+    }
+    return str.toLowerCase();
+  }
+
+  private deduplicateEvents(
+    rawEvents: Array<{
+      status?: string;
+      description?: string;
+      location?: string;
+      timestamp?: string | Date;
+      time?: string;
+    }>,
+  ) {
+    const seen = new Map<string, number>();
+    const deduped: Array<{
+      status: string;
+      description: string;
+      location: string;
+      timestamp: string | Date;
+    }> = [];
+
+    for (const ev of rawEvents) {
+      const status = String(ev.status || '').trim();
+      const description = String(ev.description || '').trim();
+      const location = String(ev.location || '').trim();
+      const timestamp = ev.timestamp || ev.time || '';
+
+      const key = [
+        status.toLowerCase(),
+        location.toLowerCase(),
+        this.normalizeEventTimeKey(timestamp),
+      ].join('|');
+
+      const existingIdx = seen.get(key);
+      if (existingIdx !== undefined) {
+        if (description.length > deduped[existingIdx].description.length) {
+          deduped[existingIdx].description = description;
+        }
+        continue;
+      }
+
+      seen.set(key, deduped.length);
+      deduped.push({ status, description, location, timestamp });
+    }
+
+    return deduped;
+  }
+
   /**
    * Track Shipment by Delhivery Waybill / AWB Number (Official Real-Time API)
    */
@@ -590,12 +644,14 @@ export class ShippingService implements OnModuleInit {
         const pkg = data?.ShipmentData?.[0]?.Shipment;
 
         if (pkg) {
-          const events = (pkg.Scans || []).map((s: any) => ({
-            status: s.ScanDetail?.Scan || s.ScanDetail?.Instructions || 'Scanned',
-            description: s.ScanDetail?.Instructions || s.ScanDetail?.Scan || '',
-            location: s.ScanDetail?.ScannedLocation || '',
-            timestamp: s.ScanDetail?.ScanDateTime || '',
-          }));
+          const events = this.deduplicateEvents(
+            (pkg.Scans || []).map((s: any) => ({
+              status: s.ScanDetail?.Scan || s.ScanDetail?.Instructions || 'Scanned',
+              description: s.ScanDetail?.Instructions || s.ScanDetail?.Scan || '',
+              location: s.ScanDetail?.ScannedLocation || '',
+              timestamp: s.ScanDetail?.ScanDateTime || '',
+            })),
+          );
 
           const trackingUrl = `https://www.delhivery.com/track/package/${pkg.AWB || cleanAwb}`;
           const normalizedStatus = pkg.Status?.Status || 'In Transit';
@@ -670,7 +726,7 @@ export class ShippingService implements OnModuleInit {
           estimatedDelivery: order.shipment.estimatedDelivery || null,
           trackingUrl: order.shipment.trackingUrl || `https://www.delhivery.com/track/package/${cleanAwb}`,
           message: 'Real-time tracking service temporarily busy. Displaying last synchronized tracking data.',
-          events: order.shipment.events || [],
+          events: this.deduplicateEvents(order.shipment.events || []),
         };
       }
     } catch (e: any) {

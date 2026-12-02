@@ -44,6 +44,19 @@ const formatScanTime = (value?: string): string => {
   });
 };
 
+const dedupeTrackingEvents = (events: any[] = []) => {
+  const seen = new Set<string>();
+  return events.filter((ev) => {
+    const status = String(ev?.status || '').trim().toLowerCase();
+    const location = String(ev?.location || '').trim().toLowerCase();
+    const formattedTime = formatScanTime(ev?.timestamp || ev?.time).trim().toLowerCase();
+    const key = `${status}|${location}|${formattedTime}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
 export default function OrdersPage() {
   const { user } = useAuthStore();
   const [orders, setOrders] = useState<any[]>([]);
@@ -498,9 +511,11 @@ export default function OrdersPage() {
                     <p className="text-[10px] text-charcoal-muted uppercase font-bold tracking-wider mb-2">
                       Carrier Scans & Events
                     </p>
-                    {trackingData?.events && trackingData.events.length > 0 ? (
+                    {(() => {
+                      const trackingEvents = dedupeTrackingEvents(trackingData?.events || []);
+                      return trackingEvents.length > 0 ? (
                       <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                        {trackingData.events.map((ev: any, idx: number) => (
+                        {trackingEvents.map((ev: any, idx: number) => (
                           <div key={idx} className="text-xs flex items-start gap-2.5 p-2.5 bg-[#FAF7F5] rounded-lg border border-border/60">
                             <CheckCircle2 className="w-3.5 h-3.5 text-plum flex-shrink-0 mt-0.5" />
                             <div className="flex-1">
@@ -520,7 +535,8 @@ export default function OrdersPage() {
                             : 'Shipment tracking is not available yet. We are preparing your order for dispatch.'}
                         </p>
                       </div>
-                    )}
+                    );
+                    })()}
                   </div>
                 </div>
               )}
