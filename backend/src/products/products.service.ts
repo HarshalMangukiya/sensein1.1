@@ -2431,8 +2431,20 @@ export class ProductsService implements OnModuleInit {
       query.rating = { $gte: filters.minRating };
     }
     if (filters?.search && filters.search.trim()) {
-      const regex = new RegExp(filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      andConditions.push({ $or: [{ name: regex }, { description: regex }, { category: regex }, { slug: regex }] });
+      const terms = filters.search.trim().split(/\s+/).filter(Boolean);
+      for (const term of terms) {
+        const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        andConditions.push({
+          $or: [
+            { name: regex },
+            { subtitle: regex },
+            { description: regex },
+            { category: regex },
+            { slug: regex },
+            { curatedCollection: regex },
+          ],
+        });
+      }
     }
 
     if (andConditions.length > 0) {

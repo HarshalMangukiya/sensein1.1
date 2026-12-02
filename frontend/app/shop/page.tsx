@@ -30,9 +30,11 @@ function ShopContent() {
   // Filter states from URL query or local state
   const urlCategory = normalizeCategoryName(searchParams.get('category') || 'All');
   const urlCollection = searchParams.get('collection') || 'All';
+  const urlSearch = searchParams.get('search') || '';
 
   const [selectedCategory, setSelectedCategory] = useState(urlCategory);
   const [selectedCollection, setSelectedCollection] = useState(urlCollection);
+  const [searchQuery, setSearchQuery] = useState(urlSearch);
   const [priceRange, setPriceRange] = useState<string>('all');
   const [minRating, setMinRating] = useState<number | null>(null);
   const [sortOption, setSortOption] = useState<string>('featured');
@@ -59,7 +61,8 @@ function ShopContent() {
   useEffect(() => {
     setSelectedCategory(urlCategory);
     setSelectedCollection(urlCollection);
-  }, [urlCategory, urlCollection]);
+    setSearchQuery(urlSearch);
+  }, [urlCategory, urlCollection, urlSearch]);
 
   const handleSelectCategory = (categoryValue: string) => {
     setSelectedCategory(categoryValue);
@@ -103,10 +106,19 @@ function ShopContent() {
   const handleResetFilters = () => {
     setSelectedCategory('All');
     setSelectedCollection('All');
+    setSearchQuery('');
     setPriceRange('all');
     setMinRating(null);
     setSortOption('featured');
     router.push('/shop');
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('search');
+    const qs = params.toString();
+    router.replace(qs ? `/shop?${qs}` : '/shop', { scroll: false });
   };
 
   useEffect(() => {
@@ -123,6 +135,7 @@ function ShopContent() {
           minPrice: currentRange?.min,
           maxPrice: currentRange?.max,
           minRating: minRating || undefined,
+          search: searchQuery.trim() || undefined,
           sort: sortOption,
         });
         setProducts(data.products || []);
@@ -168,7 +181,7 @@ function ShopContent() {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleFocus);
     };
-  }, [selectedCategory, selectedCollection, priceRange, minRating, sortOption]);
+  }, [selectedCategory, selectedCollection, searchQuery, priceRange, minRating, sortOption]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -191,7 +204,7 @@ function ShopContent() {
       {/* Top Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 py-4 px-5 bg-white border border-border rounded-sm mb-8 shadow-xs">
         {/* Left: Mobile filter button & product count */}
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => setIsMobileFilterOpen(true)}
             className="lg:hidden flex items-center gap-2 px-3.5 py-2 bg-plum text-white text-xs font-semibold uppercase tracking-wider rounded-sm"
@@ -202,6 +215,17 @@ function ShopContent() {
           <span className="text-xs font-semibold text-charcoal uppercase tracking-wider">
             Showing {products.length} Formulations
           </span>
+          {searchQuery.trim() && (
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-plum/10 text-plum text-[11px] font-semibold hover:bg-plum/15 transition cursor-pointer"
+              title="Clear search filter"
+            >
+              <span>Search: &ldquo;{searchQuery.trim()}&rdquo;</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
         {/* Right: Sort & Layout toggles */}

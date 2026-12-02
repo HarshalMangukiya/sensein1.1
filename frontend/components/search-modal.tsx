@@ -1,9 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Search, X, Star, ArrowRight } from 'lucide-react';
 import { fetchProducts } from '@/lib/api';
+
+const FALLBACK_PRODUCT_IMAGE =
+  'https://res.cloudinary.com/dqddawu42/image/upload/v1789818163/sensein/products/bxsjmi3kfmsq7jigqkfv.png';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -11,37 +15,84 @@ interface SearchModalProps {
 }
 
 export function SearchModal({ isOpen, onClose }: SearchModalProps) {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!query.trim()) {
+    if (!isOpen) return;
+
+    const focusTimer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 10);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
       setResults([]);
+      setLoading(false);
+      setError(null);
       return;
     }
 
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
-        const data = await fetchProducts({ search: query });
-        setResults(data.products || []);
-      } catch (err) {
-        setResults([]);
+        const data = await fetchProducts({ search: trimmed });
+        if (!cancelled) {
+          setResults(data.products || []);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setResults([]);
+          setError(err?.message || 'Unable to search formulations right now.');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, isOpen]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    onClose();
+    router.push(`/shop?search=${encodeURIComponent(trimmed)}`);
+  };
 
   if (!isOpen) return null;
 
   const popularSearches = ['Shampoo', 'Hair Mask', 'Hair Serum', 'Face Wash', "Man's Grooming", 'Hair Perfume', 'Hair Wax', 'Combo'];
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 md:p-20">
+    <div className="fixed inset-0 z-[110] overflow-y-auto p-4 sm:p-6 md:p-20">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
@@ -51,9 +102,10 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
       {/* Modal Dialog */}
       <div className="relative mx-auto max-w-2xl bg-white rounded-sm border border-border shadow-2xl overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-200">
         {/* Search Input Bar */}
-        <div className="relative flex items-center border-b border-border px-4 py-3 bg-[#FAF7F5]">
-          <Search className="w-5 h-5 text-plum" />
+        <form onSubmit={handleSubmit} className="relative flex items-center border-b border-border px-4 py-3 bg-[#FAF7F5]">
+          <Search className="w-5 h-5 text-plum flex-shrink-0" />
           <input
+            ref={inputRef}
             type="text"
             autoFocus
             value={query}
@@ -63,23 +115,19 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="p-1 text-charcoal-muted hover:text-charcoal mr-2"
+              className="p-1 text-charcoal-muted hover:text-charcoal cursor-pointer"
+              aria-label="Clear search"
             >
               <X className="w-4 h-4" />
             </button>
           )}
-          <button
-            onClick={onClose}
-            className="px-2 py-1 text-xs uppercase tracking-wider font-semibold text-charcoal-muted hover:text-plum"
-          >
-            ESC
-          </button>
-        </div>
+        </form>
 
         {/* Suggestions / Results */}
         <div className="p-6 max-h-[60vh] overflow-y-auto">
-          {!query ? (
+          {!query.trim() ? (
             <div>
               <p className="text-[11px] uppercase tracking-widest font-semibold text-charcoal-muted mb-3">
                 Trending Searches
@@ -88,8 +136,9 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                 {popularSearches.map((tag) => (
                   <button
                     key={tag}
+                    type="button"
                     onClick={() => setQuery(tag)}
-                    className="px-3 py-1.5 rounded-full bg-alabaster border border-border text-xs text-charcoal hover:border-plum hover:text-plum transition"
+                    className="px-3 py-1.5 rounded-full bg-alabaster border border-border text-xs text-charcoal hover:border-plum hover:text-plum transition cursor-pointer"
                   >
                     {tag}
                   </button>
@@ -100,26 +149,39 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
             <div className="py-8 text-center text-xs text-charcoal-muted">
               Searching SENSEIN archives...
             </div>
+          ) : error ? (
+            <div className="py-8 text-center text-xs text-red-600">
+              {error}
+            </div>
           ) : results.length === 0 ? (
             <div className="py-8 text-center text-xs text-charcoal-muted">
-              No matching formulation found for "{query}".
+              No matching formulation found for &ldquo;{query.trim()}&rdquo;.
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-[11px] uppercase tracking-widest font-semibold text-charcoal-muted mb-2">
-                Found {results.length} Formulations
-              </p>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-[11px] uppercase tracking-widest font-semibold text-charcoal-muted">
+                  Found {results.length} Formulations
+                </p>
+                <Link
+                  href={`/shop?search=${encodeURIComponent(query.trim())}`}
+                  onClick={onClose}
+                  className="text-[11px] font-semibold uppercase tracking-wider text-plum hover:underline"
+                >
+                  View all in Shop
+                </Link>
+              </div>
               {results.map((product) => (
                 <Link
-                  key={product.id}
-                  href={`/product/${product.slug}`}
+                  key={product.id || product._id || product.slug}
+                  href={`/product/${product.slug || product.id}`}
                   onClick={onClose}
                   className="flex items-center gap-4 p-2.5 rounded hover:bg-alabaster transition group border border-transparent hover:border-border"
                 >
                   <div className="w-12 h-12 bg-white rounded flex-shrink-0 p-1 border border-border">
                     <img
-                      src={product.images[0]}
-                      alt={product.name}
+                      src={product.images?.[0] || FALLBACK_PRODUCT_IMAGE}
+                      alt={product.name || 'SENSEIN formulation'}
                       className="w-full h-full object-contain"
                     />
                   </div>
@@ -132,12 +194,14 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                     </h4>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="text-xs font-bold text-charcoal">
-                        ₹{product.price.toLocaleString('en-IN')}
+                        ₹{(Number(product.price) || 0).toLocaleString('en-IN')}
                       </span>
-                      <div className="flex items-center text-gold text-[11px]">
-                        <Star className="w-3 h-3 fill-gold" />
-                        <span className="ml-0.5 text-charcoal font-medium">{product.rating}</span>
-                      </div>
+                      {product.rating !== undefined && product.rating !== null && (
+                        <div className="flex items-center text-gold text-[11px]">
+                          <Star className="w-3 h-3 fill-gold" />
+                          <span className="ml-0.5 text-charcoal font-medium">{product.rating}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <ArrowRight className="w-4 h-4 text-charcoal-muted group-hover:text-plum group-hover:translate-x-1 transition-transform" />

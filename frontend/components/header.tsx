@@ -88,8 +88,9 @@ export function Header({ onOpenSearch }: HeaderProps) {
             <div className="flex items-center space-x-1.5 sm:space-x-3.5 md:space-x-5">
               {/* Quick Search */}
               <button
+                type="button"
                 onClick={onOpenSearch}
-                className="text-charcoal hover:text-plum transition p-1.5 sm:p-2 focus:outline-none rounded-full hover:bg-black/5"
+                className="text-charcoal hover:text-plum transition p-1.5 sm:p-2 focus:outline-none rounded-full hover:bg-black/5 cursor-pointer"
                 aria-label="Search catalog"
               >
                 <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5 stroke-[1.8]" />
