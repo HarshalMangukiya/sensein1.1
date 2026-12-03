@@ -1235,13 +1235,28 @@ export async function fetchProducts(params?: {
   }
 }
 
+function decodeIdentifierSafely(value: string): string {
+  let current = String(value || '');
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
 export async function fetchProduct(idOrSlug: string): Promise<ProductItem> {
   clearLegacyProductStorage();
 
+  const decodedIdentifier = decodeIdentifierSafely(idOrSlug);
   const isBrowser = typeof window !== 'undefined';
   const endpoint = isBrowser
-    ? `/api/products/${encodeURIComponent(idOrSlug)}?_t=${Date.now()}`
-    : `${resolveApiBaseUrl()}/products/${encodeURIComponent(idOrSlug)}`;
+    ? `/api/products/${encodeURIComponent(decodedIdentifier)}?_t=${Date.now()}`
+    : `${resolveApiBaseUrl()}/products/${encodeURIComponent(decodedIdentifier)}`;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 8000);

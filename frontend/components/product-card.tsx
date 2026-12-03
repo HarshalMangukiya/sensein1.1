@@ -70,12 +70,13 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
     product.discountPercentage ||
     Math.round(((product.mrp - product.price) / product.mrp) * 100);
   const tagBadge = getProductTagBadge(product.curatedCollection);
+  const productHref = `/product/${encodeURIComponent(product.slug || product.id)}`;
 
   if (layout === 'list') {
     return (
       <div data-product-card className="bg-white rounded-sm border border-border hover:border-plum/40 transition-all duration-300 p-4 flex flex-col sm:flex-row gap-6 items-center group">
         <Link
-          href={`/product/${product.slug}`}
+          href={productHref}
           className="relative w-full sm:w-48 h-48 bg-[#F8F5F2] flex-shrink-0 overflow-hidden flex items-center justify-center"
         >
           {product.images[0] ? (
@@ -124,7 +125,7 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
               </button>
             </div>
 
-            <Link href={`/product/${product.slug}`}>
+            <Link href={productHref}>
               <h3 className="font-sans text-lg font-bold text-charcoal group-hover:text-plum transition-colors line-clamp-1 tracking-tight">
                 {product.name}
               </h3>
@@ -198,7 +199,7 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
     >
       {/* Product Image Stage */}
       <Link
-        href={`/product/${product.slug}`}
+        href={productHref}
         className="relative aspect-square w-full bg-[#FAF7F5] overflow-hidden flex items-center justify-center p-2.5 sm:p-4 block"
       >
         <img
@@ -261,7 +262,7 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
           </div>
 
           {/* Product Title */}
-          <Link href={`/product/${product.slug}`} className="block group-hover:text-plum transition-colors">
+          <Link href={productHref} className="block group-hover:text-plum transition-colors">
             <h3 className="font-sans text-xs sm:text-sm md:text-[15px] font-bold text-charcoal leading-snug line-clamp-2 min-h-[32px] sm:min-h-[40px] tracking-tight">
               {product.name}
             </h3>

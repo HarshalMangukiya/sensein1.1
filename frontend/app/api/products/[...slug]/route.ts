@@ -16,8 +16,22 @@ const NO_STORE_HEADERS = {
   Expires: '0',
 };
 
+function decodeSegmentSafely(segment: string): string {
+  let current = String(segment || '');
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
 function buildTargetUrl(slugSegments: string[], req: NextRequest): string {
-  const path = slugSegments.map((s) => encodeURIComponent(s)).join('/');
+  const path = slugSegments.map((s) => encodeURIComponent(decodeSegmentSafely(s))).join('/');
   const searchParams = new URLSearchParams(req.nextUrl.searchParams);
   searchParams.delete('_t');
   const qs = searchParams.toString();

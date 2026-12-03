@@ -1226,8 +1226,15 @@ export function ProductFormModal({
       const mrp = Number(formData.mrp) > 0 ? Number(formData.mrp) : price;
       const discountPercentage = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
 
+      const cleanSlug = (formData.slug || formData.name || 'product')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+
       const payload = {
         ...formData,
+        slug: cleanSlug || `product-${Date.now()}`,
         productType,
         category: formData.category || (productType === 'combo' ? "Combo's Zone" : 'Shampoo'),
         curatedCollection: formData.curatedCollection !== undefined ? formData.curatedCollection : 'NEW ARRIVAL',
@@ -1471,10 +1478,22 @@ export function ProductFormModal({
                     type="text"
                     value={formData.slug}
                     onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
+                    onBlur={(e) => {
+                      const clean = (e.target.value || formData.name || '')
+                        .toLowerCase()
+                        .trim()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-|-$/g, '');
+                      if (clean && clean !== formData.slug) {
+                        setFormData((prev: any) => ({ ...prev, slug: clean }));
+                      }
+                    }}
                     placeholder="e.g. hair-face-care-combo-pack"
                     className="w-full px-3.5 py-2.5 bg-[#FAF7F5] border border-border focus:border-plum rounded-lg text-sm text-charcoal font-mono focus:outline-none focus:ring-1 focus:ring-plum"
                   />
-                  <p className="text-[10px] text-charcoal-muted mt-1">Live URL: /product/{formData.slug || 'slug'}</p>
+                  <p className="text-[10px] text-charcoal-muted mt-1">
+                    Live URL: /product/{(formData.slug || formData.name || 'slug').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'slug'}
+                  </p>
                 </div>
               </div>
 

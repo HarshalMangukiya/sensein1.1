@@ -73,10 +73,21 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
   const { flyToCart } = useFlyToCart();
 
   useEffect(() => {
+    let rawParam = String(params.id || '');
+    for (let i = 0; i < 2; i++) {
+      try {
+        const next = decodeURIComponent(rawParam);
+        if (next === rawParam) break;
+        rawParam = next;
+      } catch {
+        break;
+      }
+    }
+
     async function load(showSpinner = true) {
       if (showSpinner) setLoading(true);
       try {
-        const data = await fetchProduct(params.id);
+        const data = await fetchProduct(rawParam);
         setProduct(data);
       } catch (err) {
         console.error(err);

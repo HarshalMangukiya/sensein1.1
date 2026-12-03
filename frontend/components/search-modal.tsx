@@ -174,7 +174,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
               {results.map((product) => (
                 <Link
                   key={product.id || product._id || product.slug}
-                  href={`/product/${product.slug || product.id}`}
+                  href={`/product/${encodeURIComponent(product.slug || product.id || product._id)}`}
                   onClick={onClose}
                   className="flex items-center gap-4 p-2.5 rounded hover:bg-alabaster transition group border border-transparent hover:border-border"
                 >

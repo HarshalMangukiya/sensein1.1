@@ -200,15 +200,43 @@ export class ProductsService implements OnModuleInit {
     }
   }
 
+  private toSlug(value?: string): string {
+    return String(value || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+  }
+
+  private safeDecodeIdentifier(value: string): string {
+    let current = String(value || '').trim();
+    for (let i = 0; i < 2; i++) {
+      try {
+        const next = decodeURIComponent(current);
+        if (next === current) break;
+        current = next;
+      } catch {
+        break;
+      }
+    }
+    return current;
+  }
+
   private normalizeProduct(doc: any): any {
     if (!doc) return null;
     const obj = doc.toObject ? doc.toObject() : doc;
     const mongoId = obj._id ? obj._id.toString() : undefined;
     const stock = typeof obj.stock === 'number' && !isNaN(obj.stock) ? obj.stock : 50;
+    const rawSlug = String(obj.slug || '').trim();
+    const safeSlug =
+      rawSlug && /^[a-z0-9-_]+$/i.test(rawSlug)
+        ? rawSlug
+        : this.toSlug(rawSlug || obj.name) || obj.id || mongoId;
     return {
       ...obj,
       _id: mongoId,
-      id: mongoId || obj.id || obj.slug,
+      id: mongoId || obj.id || safeSlug,
+      slug: safeSlug,
       stock,
       inStock: obj.inStock !== false,
     };
@@ -2467,11 +2495,24 @@ export class ProductsService implements OnModuleInit {
     }
   }
 
-  async findOne(idOrSlug: string): Promise<any> {
-    const isObjectId = idOrSlug.match(/^[0-9a-fA-F]{24}$/);
-    const condition: any = { $or: [{ slug: idOrSlug }, { id: idOrSlug }] };
-    if (isObjectId) {
-      condition.$or.push({ _id: idOrSlug });
+  async findOne(rawIdOrSlug: string): Promise<any> {
+    const rawTrimmed = String(rawIdOrSlug || '').trim();
+    const decoded = this.safeDecodeIdentifier(rawTrimmed);
+    const decodedPlusAsSpace = decoded.includes('+')
+      ? decoded.replace(/\+/g, ' ').replace(/\s+/g, ' ').trim()
+      : decoded;
+    const slugified = this.toSlug(decoded);
+    const idOrSlug = decoded.toLowerCase();
+
+    const candidates = Array.from(
+      new Set([rawTrimmed, decoded, decodedPlusAsSpace, slugified].filter(Boolean)),
+    );
+
+    const condition: any = {
+      $or: candidates.flatMap((c) => [{ slug: c }, { id: c }, { name: c }]),
+    };
+    if (rawTrimmed.match(/^[0-9a-fA-F]{24}$/)) {
+      condition.$or.push({ _id: rawTrimmed });
     }
     // Also support finding the primary product if slug is 'hair-wax' or 'sensein-hair-wax'
     if (idOrSlug === 'sensein-hair-wax' || idOrSlug === 'hair-wax') {
@@ -2625,19 +2666,36 @@ export class ProductsService implements OnModuleInit {
 
 
 
-    const escaped = idOrSlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let found = await this.productModel.findOne(condition).lean();
     if (!found) {
-      found = await this.productModel.findOne({ slug: new RegExp(`^${escaped}$`, 'i') }).lean();
+      const regexOr = candidates.flatMap((c) => {
+        const escaped = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const rx = new RegExp(`^${escaped}$`, 'i');
+        return [{ slug: rx }, { id: rx }, { name: rx }];
+      });
+      if (regexOr.length > 0) {
+        found = await this.productModel.findOne({ $or: regexOr }).lean();
+      }
     }
-    if (!found) {
-      found = await this.productModel.findOne({ name: new RegExp(`^${escaped}$`, 'i') }).lean();
+    if (!found && slugified) {
+      const summaryDocs = await this.productModel
+        .find({}, { _id: 1, id: 1, slug: 1, name: 1 })
+        .lean();
+      const matchedSummary = (summaryDocs || []).find(
+        (doc: any) =>
+          this.toSlug(doc.slug) === slugified ||
+          this.toSlug(doc.name) === slugified ||
+          this.toSlug(doc.id) === slugified,
+      );
+      if (matchedSummary?._id) {
+        found = await this.productModel.findById(matchedSummary._id).lean();
+      }
     }
 
     if (found) {
       return this.normalizeProduct(found);
     }
-    throw new NotFoundException(`Product not found with identifier: ${idOrSlug}`);
+    throw new NotFoundException(`Product not found with identifier: ${rawIdOrSlug}`);
   }
 
   async getCategories(): Promise<Array<{ name: string; count: number; slug: string }>> {
@@ -2708,11 +2766,23 @@ export class ProductsService implements OnModuleInit {
   }
 
   async update(id: string, dto: any): Promise<any> {
-    const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
-    const query: any = { $or: [{ id }, { slug: id }] };
-    if (isObjectId) query.$or.push({ _id: id });
+    const cleanId = this.safeDecodeIdentifier(id);
+    const isObjectId = /^[0-9a-fA-F]{24}$/.test(cleanId);
+    const slugFromId = this.toSlug(cleanId);
+    const query: any = {
+      $or: [{ id: cleanId }, { slug: cleanId }, ...(slugFromId ? [{ slug: slugFromId }] : [])],
+    };
+    if (isObjectId) query.$or.push({ _id: cleanId });
 
     const { _id, id: _dtoId, __v, createdAt, updatedAt, ...cleanDto } = dto || {};
+    if (cleanDto.slug !== undefined) {
+      const sanitizedSlug = this.toSlug(cleanDto.slug || cleanDto.name);
+      if (sanitizedSlug) {
+        cleanDto.slug = sanitizedSlug;
+      } else {
+        delete cleanDto.slug;
+      }
+    }
     if (cleanDto.stock !== undefined && cleanDto.stock !== '' && !isNaN(Number(cleanDto.stock))) {
       cleanDto.stock = Math.max(0, Number(cleanDto.stock));
     }
