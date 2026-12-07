@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RedisModule } from './redis/redis.module';
+import { MailModule } from './mail/mail.module';
 import { AuthModule } from './auth/auth.module';
 import { ProductsModule } from './products/products.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -25,6 +26,7 @@ import { ContentModule } from './content/content.module';
     }),
     CloudinaryModule,
     RedisModule,
+    MailModule,
     AuthModule,
     ProductsModule,
     PaymentsModule,

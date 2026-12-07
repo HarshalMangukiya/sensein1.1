@@ -1,10 +1,10 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import * as nodemailer from 'nodemailer';
 import { Order, OrderDocument } from './order.schema';
 import { CreateOrderDto } from './orders.dto';
 import { ShippingService } from '../shipping/shipping.service';
+import { MailService } from '../mail/mail.service';
 
 export interface OrderRecord {
   id: string;
@@ -37,6 +37,7 @@ export class OrdersService implements OnModuleInit {
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     private readonly shippingService: ShippingService,
+    private readonly mailService: MailService,
   ) {}
 
   async onModuleInit() {
@@ -398,36 +399,12 @@ export class OrdersService implements OnModuleInit {
       .reverse();
   }
 
-  private createMailTransporter(): nodemailer.Transporter | null {
-    const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-    const port = Number(process.env.SMTP_PORT) || 587;
-    const user = (process.env.SMTP_USER || 'senseinindia2024@gmail.com').trim();
-    const pass = (process.env.SMTP_PASS || '').trim();
-    if (!user || !pass) return null;
-
-    if (host.toLowerCase().includes('gmail') || user.toLowerCase().includes('gmail.com')) {
-      return nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user, pass },
-      });
-    }
-    return nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: { user, pass },
-    });
-  }
-
   private async sendOrderStatusEmail(
     order: any,
     newStatus: 'SHIPPED' | 'DELIVERED' | 'CANCELLED',
   ): Promise<boolean> {
     const recipientEmail = (order?.customer?.email || '').trim();
-    if (!recipientEmail) return false;
-
-    const transporter = this.createMailTransporter();
-    if (!transporter) return false;
+    if (!recipientEmail || !this.mailService.isConfigured()) return false;
 
     const orderNumber = order.orderNumber || order.id;
     const customerName = order.customer?.name || 'Valued Patron';
@@ -436,7 +413,6 @@ export class OrdersService implements OnModuleInit {
       order.trackingUrl ||
       order.shipment?.trackingUrl ||
       (awb ? `https://www.delhivery.com/track/package/${awb}` : '');
-    const senderEmail = (process.env.SMTP_USER || 'senseinindia2024@gmail.com').trim();
 
     let subject = `Order Update (${orderNumber}) — SENSEIN PROFESSIONAL`;
     let headline = `Your order ${orderNumber} status is updated`;
@@ -469,8 +445,7 @@ export class OrdersService implements OnModuleInit {
     }
 
     try {
-      await transporter.sendMail({
-        from: `"SENSEIN PROFESSIONAL" <${senderEmail}>`,
+      await this.mailService.sendMail({
         to: recipientEmail,
         subject,
         html: `

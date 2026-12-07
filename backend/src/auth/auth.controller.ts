@@ -1,7 +1,8 @@
-import { Controller, Post, Body, Get, Headers, UnauthorizedException } from '@nestjs/common';
+import { Controller, Post, Body, Get, Headers, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { SendOtpDto, VerifyOtpDto } from './auth.dto';
+import { AdminGuard } from './admin.guard';
 import * as jwt from 'jsonwebtoken';
 
 @ApiTags('Authentication')
@@ -30,6 +31,13 @@ export class AuthController {
     const identifier = body.username || body.email || '';
     const pass = body.password || body.pass || '';
     return this.authService.adminLogin(identifier, pass);
+  }
+
+  @Get('smtp-status')
+  @UseGuards(AdminGuard)
+  @ApiOperation({ summary: 'Verify live SMTP transport connectivity (Admin diagnostic)' })
+  async getSmtpStatus() {
+    return this.authService.checkSmtpHealth();
   }
 
   @Get('me')

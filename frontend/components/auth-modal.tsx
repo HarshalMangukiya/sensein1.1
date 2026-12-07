@@ -262,6 +262,8 @@ export function AuthModal() {
                   <div className="relative">
                     <input
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       maxLength={6}
                       autoFocus
                       required
@@ -300,7 +302,7 @@ export function AuthModal() {
                       className="text-[#5A3859] hover:underline disabled:opacity-40 font-semibold cursor-pointer transition flex items-center gap-1"
                     >
                       <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-                      <span>Resend Code</span>
+                      <span>{loading ? 'Sending...' : 'Resend Code'}</span>
                     </button>
                   </div>
 

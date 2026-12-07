@@ -1,15 +1,19 @@
-import { Injectable, UnauthorizedException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  Logger,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User, UserDocument } from './user.schema';
 import { RedisService } from '../redis/redis.service';
-import * as nodemailer from 'nodemailer';
+import { MailService } from '../mail/mail.service';
+import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
-  private transporter: nodemailer.Transporter | null = null;
   private readonly jwtSecret = process.env.JWT_SECRET || 'sensein_luxury_secret_key_2026_paris';
   private usersStore = new Map<string, any>();
   private localOtpStore = new Map<string, { otp: string; expiresAt: number }>();
@@ -17,62 +21,18 @@ export class AuthService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly redisService: RedisService,
-  ) {
-    this.initMailer();
-  }
+    private readonly mailService: MailService,
+  ) {}
 
-  private initMailer() {
-    const host = process.env.SMTP_HOST || 'smtp.gmail.com';
-    const port = Number(process.env.SMTP_PORT) || 587;
-    const user = process.env.SMTP_USER || 'senseinindia2024@gmail.com';
-    const pass = process.env.SMTP_PASS || '';
-
-    if (user && pass && pass.trim().length > 0) {
-      const isGmail = host.toLowerCase().includes('gmail') || user.toLowerCase().includes('gmail.com');
-
-      if (isGmail) {
-        this.transporter = nodemailer.createTransport({
-          service: 'gmail',
-          auth: {
-            user: user.trim(),
-            pass: pass.trim(),
-          },
-        });
-      } else {
-        this.transporter = nodemailer.createTransport({
-          host: host.trim(),
-          port,
-          secure: port === 465,
-          auth: {
-            user: user.trim(),
-            pass: pass.trim(),
-          },
-        });
-      }
-
-      this.transporter.verify((err) => {
-        if (err) {
-          this.logger.error(`Gmail SMTP connection verification failed: ${err.message}`);
-        } else {
-          this.logger.log(`Gmail SMTP verified successfully for ${user}. Real OTP delivery is ACTIVE.`);
-        }
-      });
-    } else {
-      this.logger.warn('SMTP credentials missing in .env. Live email delivery will not occur.');
-    }
+  async checkSmtpHealth() {
+    return this.mailService.verifyTransports();
   }
 
   async sendOtp(email: string): Promise<{ success: boolean; message: string; expiresInSeconds: number }> {
     const normalizedEmail = email.toLowerCase().trim();
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const ttl = 300; // 5 minutes standard validity
-
-    // Store in Redis and in-memory fallback
-    await this.redisService.set(`otp:${normalizedEmail}`, otp, ttl);
-    this.localOtpStore.set(normalizedEmail, {
-      otp,
-      expiresAt: Date.now() + ttl * 1000,
-    });
+    const expiresAt = new Date(Date.now() + ttl * 1000);
 
     const emailHtml = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 40px 20px; background-color: #FAF7F5; color: #1A1A1A;">
@@ -109,25 +69,43 @@ export class AuthService {
 
     const emailText = `Your SENSEIN verification code is: ${otp}\n\nThis code will expire in 5 minutes.\n\n© ${new Date().getFullYear()} SENSEIN PROFESSIONAL`;
 
-    const senderEmail = process.env.SMTP_USER || 'senseinindia2024@gmail.com';
+    // Deliver via resilient MailService (fails loudly if unconfigured or unreachable — never fakes success)
+    await this.mailService.sendMail({
+      to: normalizedEmail,
+      subject: `${otp} is your SENSEIN Verification Code`,
+      text: emailText,
+      html: emailHtml,
+      headers: {
+        'X-Auto-Response-Suppress': 'All',
+      },
+    });
 
-    if (this.transporter) {
-      try {
-        await this.transporter.sendMail({
-          from: `"SENSEIN PROFESSIONAL" <${senderEmail}>`,
-          to: normalizedEmail,
-          subject: `${otp} is your SENSEIN Verification Code`,
-          text: emailText,
-          html: emailHtml,
-        });
-        this.logger.log(`Live 6-digit OTP email dispatched to: ${normalizedEmail}`);
-      } catch (error: any) {
-        this.logger.error(`Failed to send email to ${normalizedEmail}: ${error.message}`);
-        throw new UnauthorizedException(`Failed to deliver verification email to ${normalizedEmail}: ${error.message}`);
-      }
-    } else {
-      this.logger.warn(`Mailer not ready. OTP generated for: ${normalizedEmail}`);
+    // Persist OTP across MongoDB Atlas (serverless multi-instance consistent), Redis, and memory
+    try {
+      const otpCol = this.userModel.db.collection('otp_codes');
+      await otpCol.updateOne(
+        { email: normalizedEmail },
+        {
+          $set: {
+            email: normalizedEmail,
+            otp,
+            expiresAt,
+            createdAt: new Date(),
+          },
+        },
+        { upsert: true },
+      );
+    } catch (err: any) {
+      this.logger.warn(`Could not persist OTP to MongoDB otp_codes: ${err.message}`);
     }
+
+    await this.redisService.set(`otp:${normalizedEmail}`, otp, ttl);
+    this.localOtpStore.set(normalizedEmail, {
+      otp,
+      expiresAt: expiresAt.getTime(),
+    });
+
+    this.logger.log(`Live 6-digit OTP email dispatched to: ${normalizedEmail}`);
 
     return {
       success: true,
@@ -142,10 +120,32 @@ export class AuthService {
 
     let storedOtp = await this.redisService.get(`otp:${normalizedEmail}`);
 
+    if (!storedOtp) {
+      try {
+        const otpDoc = await this.userModel.db
+          .collection('otp_codes')
+          .findOne({ email: normalizedEmail });
+        if (otpDoc && otpDoc.otp && otpDoc.expiresAt) {
+          if (Date.now() <= new Date(otpDoc.expiresAt).getTime()) {
+            storedOtp = String(otpDoc.otp);
+          } else {
+            await this.userModel.db
+              .collection('otp_codes')
+              .deleteOne({ email: normalizedEmail })
+              .catch(() => undefined);
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Failed checking MongoDB otp_codes: ${err.message}`);
+      }
+    }
+
     if (!storedOtp && this.localOtpStore.has(normalizedEmail)) {
       const item = this.localOtpStore.get(normalizedEmail)!;
       if (Date.now() <= item.expiresAt) {
         storedOtp = item.otp;
+      } else {
+        this.localOtpStore.delete(normalizedEmail);
       }
     }
 
@@ -157,9 +157,14 @@ export class AuthService {
       throw new UnauthorizedException('Invalid 6-digit verification code. Please check your email and try again.');
     }
 
-    // Clean up consumed OTP
+    // Clean up consumed OTP across all stores
     await this.redisService.del(`otp:${normalizedEmail}`);
     this.localOtpStore.delete(normalizedEmail);
+    try {
+      await this.userModel.db.collection('otp_codes').deleteOne({ email: normalizedEmail });
+    } catch {
+      // Ignore cleanup error
+    }
 
     // Fetch or create user in MongoDB Atlas
     let user: any = null;

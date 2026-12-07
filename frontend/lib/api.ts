@@ -1313,36 +1313,61 @@ export async function fetchCategories(): Promise<Array<{ name: string; count: nu
 
 export async function sendOtp(email: string) {
   const cleanEmail = (email || '').trim().toLowerCase();
-  const res = await fetch(`${resolveApiBaseUrl()}/auth/send-otp`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: cleanEmail }),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
 
-  if (res.ok) {
-    return await res.json();
+  try {
+    const res = await fetch(`${resolveApiBaseUrl()}/auth/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      return await res.json();
+    }
+
+    const errData = await res.json().catch(() => null);
+    throw new Error(errData?.message || 'Failed to dispatch verification email. Please try again.');
+  } catch (err: any) {
+    clearTimeout(timeoutId);
+    if (err?.name === 'AbortError') {
+      throw new Error('Email service timed out while sending code. Please try again.');
+    }
+    throw new Error(err?.message || 'Failed to dispatch verification email. Please check the address.');
   }
-
-  const errData = await res.json().catch(() => null);
-  throw new Error(errData?.message || 'Failed to dispatch verification email. Please check the address.');
 }
 
 export async function verifyOtp(email: string, otp: string) {
   const cleanEmail = (email || '').trim().toLowerCase();
   const cleanOtp = (otp || '').trim();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
 
-  const res = await fetch(`${resolveApiBaseUrl()}/auth/verify-otp`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),
-  });
+  try {
+    const res = await fetch(`${resolveApiBaseUrl()}/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
 
-  if (res.ok) {
-    return await res.json();
+    if (res.ok) {
+      return await res.json();
+    }
+
+    const errData = await res.json().catch(() => null);
+    throw new Error(errData?.message || 'Invalid 6-digit verification code. Please check your email and try again.');
+  } catch (err: any) {
+    clearTimeout(timeoutId);
+    if (err?.name === 'AbortError') {
+      throw new Error('Verification request timed out. Please try again.');
+    }
+    throw new Error(err?.message || 'Invalid 6-digit verification code. Please check your email and try again.');
   }
-
-  const errData = await res.json().catch(() => null);
-  throw new Error(errData?.message || 'Invalid 6-digit verification code. Please check your email and try again.');
 }
 
 export async function checkPincodeServiceability(pincode: string) {
