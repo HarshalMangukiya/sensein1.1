@@ -1,7 +1,7 @@
 import { Controller, Post, Body, Get, Param, Patch, Query, UseGuards, Logger, Req, Optional } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
-import { CreateOrderDto, UpdateAdminVisibilityDto } from './orders.dto';
+import { CreateOrderDto, UpdateAdminVisibilityDto, UpdateOrderDetailsDto } from './orders.dto';
 import { AdminGuard } from '../auth/admin.guard';
 import { PaymentsService } from '../payments/payments.service';
 
@@ -74,6 +74,16 @@ export class OrdersController {
   @ApiOperation({ summary: 'Get order details by order ID or Order Number from MongoDB' })
   async findOne(@Param('idOrNumber') idOrNumber: string) {
     return this.ordersService.findOne(idOrNumber);
+  }
+
+  @Patch(':idOrNumber/details')
+  @UseGuards(AdminGuard)
+  @ApiOperation({ summary: 'Update verified customer shipping address and items before dispatch (Admin Console)' })
+  async updateDetails(
+    @Param('idOrNumber') idOrNumber: string,
+    @Body() dto: UpdateOrderDetailsDto,
+  ) {
+    return this.ordersService.updateOrderDetails(idOrNumber, dto);
   }
 
   @Patch(':idOrNumber/status')

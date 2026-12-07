@@ -107,31 +107,83 @@ export class PaymentsService {
     const orderCurrency = (dto.currency || 'INR').toUpperCase();
     const orderId = `SEN_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
+    const draft =
+      dto.orderDraft && typeof dto.orderDraft === 'object' ? dto.orderDraft : {};
+    const draftCustomer =
+      draft.customer && typeof draft.customer === 'object' ? draft.customer : {};
+    const notes =
+      dto.notes && typeof dto.notes === 'object' ? dto.notes : {};
+
+    const resolvedAddress = String(
+      draftCustomer.address || notes.address || '',
+    ).trim();
+    const resolvedCity = String(draftCustomer.city || notes.city || '').trim();
+    const resolvedState = String(draftCustomer.state || notes.state || '').trim();
+    const resolvedPincode = String(
+      draftCustomer.pincode || notes.pincode || '',
+    ).trim();
+
+    if (
+      !resolvedAddress ||
+      resolvedAddress.length < 5 ||
+      resolvedAddress === 'Address Missing - Confirm with Customer' ||
+      !resolvedCity ||
+      !resolvedState ||
+      !/^\d{6}$/.test(resolvedPincode)
+    ) {
+      throw new BadRequestException(
+        'Complete shipping address, city, state, and a valid 6-digit PIN code are required before initiating payment.',
+      );
+    }
+
+    if (!Array.isArray(draft.items) || draft.items.length === 0) {
+      throw new BadRequestException(
+        'Your bag items must be attached before initiating payment.',
+      );
+    }
+
+    const phoneDigits = String(
+      dto.customerPhone || draftCustomer.phone || notes.phone || '',
+    ).replace(/\D/g, '');
+    if (phoneDigits.length < 10) {
+      throw new BadRequestException(
+        'A valid 10-digit mobile number is required before initiating payment.',
+      );
+    }
+    const customerPhone = phoneDigits.slice(-10);
+
     const rawCustomerId = String(
       dto.customerId ||
-        dto.notes?.userId ||
+        draft.userId ||
+        draftCustomer.userId ||
+        notes.userId ||
         dto.customerEmail ||
-        dto.notes?.email ||
+        draftCustomer.email ||
+        notes.email ||
         `cust_${Date.now()}`,
     )
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 45);
 
     const customerName = String(
-      dto.customerName || dto.notes?.customerName || 'SENSEIN Customer',
+      dto.customerName || draftCustomer.name || notes.customerName || '',
     )
       .trim()
       .slice(0, 100);
+    if (customerName.length < 2) {
+      throw new BadRequestException(
+        'Customer full name is required before initiating payment.',
+      );
+    }
 
     const customerEmail = String(
-      dto.customerEmail || dto.notes?.email || 'senseinindia2024@gmail.com',
+      dto.customerEmail || draftCustomer.email || notes.email || '',
     ).trim();
-
-    const phoneDigits = String(
-      dto.customerPhone || dto.notes?.phone || '',
-    ).replace(/\D/g, '');
-    const customerPhone =
-      phoneDigits.length >= 10 ? phoneDigits.slice(-10) : '9811022334';
+    if (!customerEmail || !customerEmail.includes('@')) {
+      throw new BadRequestException(
+        'A valid customer email address is required before initiating payment.',
+      );
+    }
 
     const frontendUrl = (process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
     const backendUrl = (process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
@@ -151,13 +203,33 @@ export class PaymentsService {
     if (returnUrl) orderMeta.return_url = returnUrl;
     if (notifyUrl) orderMeta.notify_url = notifyUrl;
 
+    // Persist checkout draft in MongoDB BEFORE creating Cashfree session so address & items can never be lost
+    try {
+      await this.persistPendingCheckoutDraft({
+        cashfreeOrderId: orderId,
+        orderAmount,
+        customerName,
+        customerEmail,
+        customerPhone,
+        rawCustomerId,
+        dto,
+      });
+    } catch (draftErr: any) {
+      this.logger.error(
+        `Aborting Cashfree session because pending_checkout persistence failed for ${orderId}: ${draftErr?.message}`,
+      );
+      throw new InternalServerErrorException(
+        'Unable to securely store delivery details before payment. Please try again.',
+      );
+    }
+
     const payload: Record<string, any> = {
       order_id: orderId,
       order_amount: orderAmount,
       order_currency: orderCurrency,
       customer_details: {
         customer_id: rawCustomerId || `cust_${Date.now()}`,
-        customer_name: customerName || 'SENSEIN Customer',
+        customer_name: customerName,
         customer_email: customerEmail,
         customer_phone: customerPhone,
       },
@@ -168,27 +240,35 @@ export class PaymentsService {
       payload.order_meta = orderMeta;
     }
 
-    const data = await this.cashfreeRequest<any>('/orders', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    let data: any;
+    try {
+      data = await this.cashfreeRequest<any>('/orders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (cfErr: any) {
+      await this.pendingCheckoutModel
+        .updateOne(
+          { cashfreeOrderId: orderId },
+          { $set: { status: 'EXPIRED', failureReason: cfErr?.message || 'Cashfree session init failed' } },
+        )
+        .catch(() => undefined);
+      throw cfErr;
+    }
 
     const resolvedCfOrderId = String(data?.order_id || orderId).trim();
-    try {
-      await this.persistPendingCheckoutDraft({
-        cashfreeOrderId: resolvedCfOrderId,
-        cfOrderId: data?.cf_order_id ? String(data.cf_order_id) : undefined,
-        orderAmount,
-        customerName,
-        customerEmail,
-        customerPhone,
-        rawCustomerId,
-        dto,
-      });
-    } catch (draftErr: any) {
-      this.logger.error(
-        `Failed to persist pending checkout draft for ${resolvedCfOrderId}: ${draftErr?.message}`,
-      );
+    if (data?.cf_order_id || resolvedCfOrderId !== orderId) {
+      await this.pendingCheckoutModel
+        .updateOne(
+          { cashfreeOrderId: orderId },
+          {
+            $set: {
+              cashfreeOrderId: resolvedCfOrderId,
+              ...(data?.cf_order_id ? { cfOrderId: String(data.cf_order_id) } : {}),
+            },
+          },
+        )
+        .catch(() => undefined);
     }
 
     return {

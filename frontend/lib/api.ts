@@ -1668,6 +1668,70 @@ export async function updateOrdersAdminVisibilityApi(
   }
 }
 
+export async function updateOrderDetailsApi(
+  orderId: string,
+  payload: {
+    customer: {
+      name: string;
+      email: string;
+      phone: string;
+      address: string;
+      landmark?: string;
+      pincode: string;
+      city: string;
+      state: string;
+      userId?: string;
+    };
+    items?: Array<{
+      id: string;
+      name: string;
+      price: number;
+      quantity: number;
+      size?: string;
+      image?: string;
+    }>;
+  },
+): Promise<any> {
+  try {
+    let token = getAdminToken();
+    if (!token) {
+      token = await ensureAdminToken();
+    }
+    const url = `${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/details`;
+    let res = await fetch(url, {
+      method: 'PATCH',
+      headers: getAdminAuthHeaders(true),
+      body: JSON.stringify(payload),
+    });
+
+    if (res.status === 401) {
+      const refreshedToken = await ensureAdminToken();
+      if (refreshedToken) {
+        res = await fetch(url, {
+          method: 'PATCH',
+          headers: {
+            ...getAdminAuthHeaders(true),
+            Authorization: `Bearer ${refreshedToken}`,
+          },
+          body: JSON.stringify(payload),
+        });
+      }
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return { success: true, order: data };
+    return {
+      success: false,
+      error: Array.isArray(data?.message)
+        ? data.message.join(', ')
+        : data?.message || `Update failed with status ${res.status}`,
+    };
+  } catch (err: any) {
+    console.warn('Failed to update order customer details:', err);
+    return { success: false, error: err?.message || 'Network connection failed' };
+  }
+}
+
 export async function recoverCashfreeOrderApi(
   cashfreeOrderId: string,
   overrideDraft?: Record<string, any>,

@@ -387,18 +387,40 @@ export class ShippingService implements OnModuleInit {
         }
       }
 
+      const cleanAddr = String(payload.address || '').trim();
+      const cleanPin = String(payload.pincode || '').trim();
+      const cleanCity = String(payload.city || '').trim();
+      const cleanState = String(payload.state || '').trim();
+      const cleanPhoneDigits = String(payload.phone || '').replace(/\D/g, '');
+      const cleanPhone = cleanPhoneDigits.length >= 10 ? cleanPhoneDigits.slice(-10) : '';
+
+      if (
+        !cleanAddr ||
+        cleanAddr === 'Address Missing - Confirm with Customer' ||
+        !/^\d{6}$/.test(cleanPin) ||
+        !cleanCity ||
+        !cleanState ||
+        !cleanPhone
+      ) {
+        return {
+          success: false,
+          error:
+            'Incomplete shipping address, city, state, 6-digit pincode, or 10-digit phone number. Confirm customer details before generating AWB.',
+        };
+      }
+
       const isCod = (payload.paymentMode || '').toUpperCase() === 'COD';
       const payment_mode = isCod ? 'COD' : 'Prepaid';
       const cod_amount = isCod ? String(payload.codAmount ?? payload.totalAmount) : '0';
 
       const shipmentData = {
-        name: payload.customerName,
-        add: payload.address,
-        pin: payload.pincode,
-        city: payload.city,
-        state: payload.state,
+        name: String(payload.customerName || 'Patron').trim(),
+        add: cleanAddr,
+        pin: cleanPin,
+        city: cleanCity,
+        state: cleanState,
         country: 'India',
-        phone: payload.phone,
+        phone: cleanPhone,
         order: resolvedOrderNumber,
         payment_mode,
         return_pin: '',
@@ -602,6 +624,26 @@ export class ShippingService implements OnModuleInit {
     return deduped;
   }
 
+  private mapDelhiveryStatusToOrderStatus(rawStatus: string, currentOrderStatus?: string): string {
+    const lowerStatus = String(rawStatus || '').trim().toLowerCase();
+    const isDelivered =
+      !lowerStatus.includes('undeliver') &&
+      (lowerStatus === 'delivered' ||
+        /\bdelivered\b/.test(lowerStatus) ||
+        lowerStatus === 'dlvd');
+
+    if (isDelivered) {
+      return 'DELIVERED';
+    }
+    if (lowerStatus.includes('cancel') || lowerStatus.includes('rto')) {
+      return 'CANCELLED';
+    }
+    if (String(currentOrderStatus || '').toUpperCase() === 'CANCELLED') {
+      return 'CANCELLED';
+    }
+    return 'SHIPPED';
+  }
+
   /**
    * Track Shipment by Delhivery Waybill / AWB Number (Official Real-Time API)
    */
@@ -655,16 +697,19 @@ export class ShippingService implements OnModuleInit {
 
           const trackingUrl = `https://www.delhivery.com/track/package/${pkg.AWB || cleanAwb}`;
           const normalizedStatus = pkg.Status?.Status || 'In Transit';
-          const lowerStatus = normalizedStatus.toLowerCase();
-          const mappedOrderStatus = lowerStatus.includes('deliver')
-            ? 'DELIVERED'
-            : lowerStatus.includes('cancel') || lowerStatus.includes('rto')
-              ? 'CANCELLED'
-              : 'SHIPPED';
+          const existingDoc = await this.orderModel
+            .findOne({ $or: [{ awbNumber: cleanAwb }, { 'shipment.awb': cleanAwb }] })
+            .select({ orderStatus: 1 })
+            .lean()
+            .catch(() => null);
+          const mappedOrderStatus = this.mapDelhiveryStatusToOrderStatus(
+            normalizedStatus,
+            existingDoc?.orderStatus,
+          );
 
           // Asynchronously synchronize real Delhivery status to MongoDB
           this.orderModel.findOneAndUpdate(
-            { awbNumber: cleanAwb },
+            { $or: [{ awbNumber: cleanAwb }, { 'shipment.awb': cleanAwb }] },
             {
               carrier: 'Delhivery Express Priority',
               trackingUrl,
@@ -853,11 +898,26 @@ export class ShippingService implements OnModuleInit {
     const status = body?.status || body?.ShipmentData?.[0]?.Shipment?.Status?.Status;
 
     if (waybill && status) {
-      await this.orderModel.findOneAndUpdate(
-        { $or: [{ awbNumber: waybill }] },
-        { orderStatus: status.toUpperCase() },
+      const existingDoc = await this.orderModel
+        .findOne({ $or: [{ awbNumber: waybill }, { 'shipment.awb': waybill }] })
+        .select({ orderStatus: 1 })
+        .lean()
+        .catch(() => null);
+      const mappedStatus = this.mapDelhiveryStatusToOrderStatus(
+        status,
+        existingDoc?.orderStatus,
       );
-      this.logger.log(`Order with waybill ${waybill} updated to status ${status}`);
+      await this.orderModel.findOneAndUpdate(
+        { $or: [{ awbNumber: waybill }, { 'shipment.awb': waybill }] },
+        {
+          $set: {
+            orderStatus: mappedStatus,
+            'shipment.status': status,
+            'shipment.lastSyncedAt': new Date(),
+          },
+        },
+      );
+      this.logger.log(`Order with waybill ${waybill} updated to ${mappedStatus} (Delhivery status: ${status})`);
     }
     return { received: true };
   }

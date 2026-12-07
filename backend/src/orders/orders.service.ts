@@ -9,7 +9,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Order, OrderDocument } from './order.schema';
-import { CreateOrderDto } from './orders.dto';
+import { CreateOrderDto, UpdateOrderDetailsDto } from './orders.dto';
 import { ShippingService } from '../shipping/shipping.service';
 import { MailService } from '../mail/mail.service';
 
@@ -714,6 +714,94 @@ export class OrdersService implements OnModuleInit {
     }
 
     throw new NotFoundException(`Order not found: ${idOrNumber}`);
+  }
+
+  async updateOrderDetails(
+    idOrNumber: string,
+    dto: UpdateOrderDetailsDto,
+  ): Promise<any> {
+    const isObjectId = idOrNumber.match(/^[0-9a-fA-F]{24}$/);
+    const query: any = { $or: [{ orderNumber: idOrNumber }] };
+    if (isObjectId) query.$or.push({ _id: idOrNumber });
+
+    const existing: any = await this.orderModel.findOne(query).lean().catch(() => null);
+    if (!existing) {
+      throw new NotFoundException(`Order not found: ${idOrNumber}`);
+    }
+
+    const existingAwb = String(existing.awbNumber || existing.shipment?.awb || '').trim();
+    if (existingAwb && existingAwb !== 'BD-PENDING' && !existingAwb.startsWith('PENDING')) {
+      throw new BadRequestException(
+        `Cannot overwrite shipping details after AWB ${existingAwb} is already generated.`,
+      );
+    }
+
+    const cleanAddr = String(dto.customer?.address || '').trim();
+    const cleanCity = String(dto.customer?.city || '').trim();
+    const cleanState = String(dto.customer?.state || '').trim();
+    const cleanPin = String(dto.customer?.pincode || '').trim();
+    const cleanPhoneDigits = String(dto.customer?.phone || '').replace(/\D/g, '');
+
+    if (
+      cleanAddr.length < 5 ||
+      cleanAddr === 'Address Missing - Confirm with Customer' ||
+      cleanCity.length < 2 ||
+      cleanState.length < 2 ||
+      !/^\d{6}$/.test(cleanPin) ||
+      cleanPhoneDigits.length < 10
+    ) {
+      throw new BadRequestException(
+        'Please enter a complete street address, city, state, 6-digit PIN code, and 10-digit phone number.',
+      );
+    }
+
+    const cleanCustomer: Record<string, any> = {
+      ...(existing.customer || {}),
+      name: String(dto.customer.name || existing.customer?.name || 'Patron').trim(),
+      email: String(dto.customer.email || existing.customer?.email || '').trim(),
+      phone: cleanPhoneDigits.slice(-10),
+      address: cleanAddr,
+      city: cleanCity,
+      state: cleanState,
+      pincode: cleanPin,
+      ...(dto.customer.landmark && dto.customer.landmark.trim()
+        ? { landmark: dto.customer.landmark.trim() }
+        : {}),
+    };
+    if (existing.userId || dto.customer.userId) {
+      cleanCustomer.userId = dto.customer.userId || existing.userId;
+    }
+
+    const updateSet: Record<string, any> = {
+      customer: cleanCustomer,
+      needsAddressConfirmation: false,
+      recoveryNote: null,
+    };
+
+    if (Array.isArray(dto.items) && dto.items.length > 0) {
+      updateSet.items = dto.items.map((item) => ({
+        id: String(item.id || 'sensein-item').trim(),
+        name: String(item.name || '').trim(),
+        price: Number(item.price || 0),
+        quantity: Number(item.quantity || 1),
+        ...(item.size ? { size: String(item.size).trim() } : {}),
+        ...(item.image ? { image: String(item.image).trim() } : {}),
+      }));
+    }
+
+    const updated = await this.orderModel
+      .findOneAndUpdate(query, { $set: updateSet }, { new: true })
+      .lean();
+
+    const formatted = this.formatSavedOrder(updated || { ...existing, ...updateSet });
+    this.ordersStore.set(formatted.id, formatted);
+    this.ordersStore.set(formatted.orderNumber, formatted);
+
+    this.logger.log(
+      `Customer shipping details updated for order ${formatted.orderNumber} by Admin.`,
+    );
+
+    return formatted;
   }
 
   async generateAwb(idOrNumber: string): Promise<any> {

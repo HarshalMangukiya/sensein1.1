@@ -74,18 +74,19 @@ export default function CheckoutPage() {
   } = useCartStore();
 
   const [formData, setFormData] = useState({
-    name: user?.name || 'Aditi Sharma',
-    email: user?.email || 'aditi.sharma@luxuryatelier.in',
-    phone: '9811022334',
-    address: 'Penthouse 4B, The Magnolias',
-    landmark: 'Golf Course Road',
-    pincode: '122001',
-    city: 'Gurugram',
-    state: 'Haryana',
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: '',
+    address: '',
+    landmark: '',
+    pincode: '',
+    city: '',
+    state: '',
   });
 
   const [paymentMethod] = useState<'cashfree'>('cashfree');
   const [loading, setLoading] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [verifyingReturn, setVerifyingReturn] = useState(false);
   const [pincodeLoading, setPincodeLoading] = useState(false);
   const [orderConfirmed, setOrderConfirmed] = useState<any | null>(null);
@@ -217,6 +218,7 @@ export default function CheckoutPage() {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    if (checkoutError) setCheckoutError(null);
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -239,12 +241,41 @@ export default function CheckoutPage() {
       return;
     }
 
+    const cleanName = formData.name.trim();
+    const cleanEmail = formData.email.trim();
     const cleanPhone = formData.phone.replace(/\D/g, '');
+    const cleanAddress = formData.address.trim();
+    const cleanLandmark = formData.landmark.trim();
+    const cleanPincode = formData.pincode.trim();
+    const cleanCity = formData.city.trim();
+    const cleanState = formData.state.trim();
+
+    if (cleanName.length < 2) {
+      setCheckoutError('Please enter your full name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setCheckoutError('Please enter a valid email address for invoices and tracking.');
+      return;
+    }
     if (cleanPhone.length < 10) {
-      alert('Please enter a valid 10-digit mobile number to proceed with payment.');
+      setCheckoutError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (cleanAddress.length < 5) {
+      setCheckoutError('Please enter your complete street address, flat/house number, and area.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanPincode)) {
+      setCheckoutError('Please enter a valid 6-digit Indian PIN code.');
+      return;
+    }
+    if (cleanCity.length < 2 || cleanState.length < 2) {
+      setCheckoutError('Please enter your delivery City and State.');
       return;
     }
 
+    setCheckoutError(null);
     setLoading(true);
 
     // Cashfree Online Payment Flow
@@ -262,9 +293,21 @@ export default function CheckoutPage() {
         ? `${origin}/checkout?cf_order_id={order_id}`
         : undefined;
 
+      const cleanCustomer = {
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone.slice(-10),
+        address: cleanAddress,
+        ...(cleanLandmark ? { landmark: cleanLandmark } : {}),
+        pincode: cleanPincode,
+        city: cleanCity,
+        state: cleanState,
+        userId: user?.id,
+      };
+
       const orderDraft = {
         userId: user?.id,
-        customer: { ...formData, userId: user?.id },
+        customer: cleanCustomer,
         items,
         subtotal,
         discount,
@@ -278,19 +321,20 @@ export default function CheckoutPage() {
       const orderRes = await createCashfreeOrder({
         amount: finalTotal,
         currency: 'INR',
-        customerName: formData.name,
-        customerEmail: formData.email,
+        customerName: cleanName,
+        customerEmail: cleanEmail,
         customerPhone: cleanPhone.slice(-10),
         customerId: user?.id,
         returnUrl,
         notes: {
-          customerName: formData.name,
-          email: formData.email,
+          customerName: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone.slice(-10),
           userId: user?.id,
-          address: formData.address,
-          city: formData.city,
-          state: formData.state,
-          pincode: formData.pincode,
+          address: cleanAddress,
+          city: cleanCity,
+          state: cleanState,
+          pincode: cleanPincode,
         },
         orderDraft,
       });
@@ -618,15 +662,23 @@ export default function CheckoutPage() {
                 </div>
               )}
 
+              {checkoutError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-sm flex items-start gap-2 text-xs text-red-700 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{checkoutError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    Full Name
+                    Full Name *
                   </label>
                   <input
                     type="text"
                     name="name"
                     required
+                    placeholder="Enter your full name"
                     value={formData.name}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"
@@ -634,12 +686,13 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    Mobile Number
+                    Mobile Number *
                   </label>
                   <input
                     type="tel"
                     name="phone"
                     required
+                    placeholder="10-digit mobile number"
                     value={formData.phone}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"
@@ -647,12 +700,13 @@ export default function CheckoutPage() {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    Email for Dispatch Notifications & Invoices
+                    Email for Dispatch Notifications & Invoices *
                   </label>
                   <input
                     type="email"
                     name="email"
                     required
+                    placeholder="name@example.com"
                     value={formData.email}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"
@@ -670,12 +724,13 @@ export default function CheckoutPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    Street Address / Villa / Apartment
+                    Street Address / Flat / Building *
                   </label>
                   <input
                     type="text"
                     name="address"
                     required
+                    placeholder="House / Flat No., Building, Street, Area"
                     value={formData.address}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"
@@ -688,6 +743,7 @@ export default function CheckoutPage() {
                   <input
                     type="text"
                     name="landmark"
+                    placeholder="Near school, temple, circle"
                     value={formData.landmark}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"
@@ -695,13 +751,14 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    6-Digit Postal PIN Code
+                    6-Digit Postal PIN Code *
                   </label>
                   <input
                     type="text"
                     name="pincode"
                     maxLength={6}
                     required
+                    placeholder="e.g. 380006"
                     value={formData.pincode}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum font-semibold"
@@ -709,12 +766,13 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    City
+                    City *
                   </label>
                   <input
                     type="text"
                     name="city"
                     required
+                    placeholder="City / District"
                     value={formData.city}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"
@@ -722,12 +780,13 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-charcoal mb-1">
-                    State
+                    State *
                   </label>
                   <input
                     type="text"
                     name="state"
                     required
+                    placeholder="State"
                     value={formData.state}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2.5 bg-[#FAF7F5] border border-border rounded-sm focus:outline-none focus:border-plum"

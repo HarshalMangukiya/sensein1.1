@@ -68,6 +68,8 @@ import {
   trackDelhiveryAwbApi,
   fetchCouponsApi,
   updateOrdersAdminVisibilityApi,
+  updateOrderDetailsApi,
+  checkPincodeServiceability,
 } from '@/lib/api';
 import { PRODUCT_CATEGORIES, isComboCategory, matchesCategory } from '@/lib/categories';
 
@@ -126,7 +128,10 @@ const normalizeOrder = (ord: any) => {
       ? 'Pending Confirmation'
       : statusKey === 'confirmed'
         ? 'Confirmed'
-        : statusKey === 'delivered' || lowerStatus.includes('deliver')
+        : !lowerStatus.includes('undeliver') &&
+            (statusKey === 'delivered' ||
+              /\bdelivered\b/.test(lowerStatus) ||
+              lowerStatus.includes('dlvd'))
           ? 'Delivered'
           : statusKey === 'cancelled' || statusKey === 'canceled' || lowerStatus.includes('rto')
             ? 'Cancelled'
@@ -135,7 +140,8 @@ const normalizeOrder = (ord: any) => {
                 statusKey === 'manifested' ||
                 lowerStatus.includes('transit') ||
                 lowerStatus.includes('dispatch') ||
-                lowerStatus.includes('pickup')
+                lowerStatus.includes('pickup') ||
+                lowerStatus.includes('undeliver')
               ? 'Shipped'
               : 'Pending Confirmation';
 
@@ -225,6 +231,26 @@ export function AdminDashboard() {
   const [deletingOrderHistory, setDeletingOrderHistory] = useState(false);
   const [showHiddenOrders, setShowHiddenOrders] = useState(false);
   const [lastAutoSyncAt, setLastAutoSyncAt] = useState<string | null>(null);
+  const [editOrderModal, setEditOrderModal] = useState<{
+    isOpen: boolean;
+    orderId: string;
+    orderNumber: string;
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+    landmark: string;
+    pincode: string;
+    city: string;
+    state: string;
+    itemName: string;
+    itemQty: number;
+    originalItems: any[];
+    orderTotal: number;
+    saving: boolean;
+    pincodeLoading: boolean;
+    error: string | null;
+  } | null>(null);
   const inFlightAwbOrdersRef = useRef<Set<string>>(new Set());
   const orderSyncLockRef = useRef(false);
   const orderQueryRef = useRef({
@@ -446,6 +472,153 @@ export function AdminDashboard() {
       });
     } finally {
       setDeletingOrderHistory(false);
+    }
+  };
+
+  const openEditOrderModal = (ord: any) => {
+    const rawAddr =
+      ord.address === 'Address Missing - Confirm with Customer' ? '' : ord.address || '';
+    const rawCity = ord.rawCustomer?.city || (ord.city && ord.city !== 'India' ? ord.city.split(',')[0].trim() : '');
+    const rawState = ord.rawCustomer?.state || ord.state || '';
+    const firstItem = Array.isArray(ord.items) && ord.items.length > 0 ? ord.items[0] : null;
+    setEditOrderModal({
+      isOpen: true,
+      orderId: ord.orderNumber || ord.id,
+      orderNumber: ord.orderNumber || ord.id,
+      name: ord.rawCustomer?.name || ord.customer || '',
+      email: ord.email || '',
+      phone: ord.phone || '',
+      address: rawAddr,
+      landmark: ord.rawCustomer?.landmark || '',
+      pincode: ord.pincode || '',
+      city: rawCity,
+      state: rawState,
+      itemName:
+        firstItem?.name === 'Paid Cashfree Order (Confirm Items with Customer)'
+          ? ''
+          : firstItem?.name || '',
+      itemQty: Number(firstItem?.qty || firstItem?.quantity || 1) || 1,
+      originalItems: Array.isArray(ord.items) ? ord.items : [],
+      orderTotal: Number(ord.total || 0),
+      saving: false,
+      pincodeLoading: false,
+      error: null,
+    });
+  };
+
+  const handleEditOrderPincodeChange = async (pin: string) => {
+    const clean = pin.replace(/\D/g, '').slice(0, 6);
+    setEditOrderModal((prev) => (prev ? { ...prev, pincode: clean, error: null } : prev));
+    if (/^\d{6}$/.test(clean)) {
+      setEditOrderModal((prev) => (prev ? { ...prev, pincodeLoading: true } : prev));
+      try {
+        const res = await checkPincodeServiceability(clean);
+        setEditOrderModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                city: res.city ? res.city.split('(')[0].trim() : prev.city,
+                state: res.state || prev.state,
+                pincodeLoading: false,
+              }
+            : prev,
+        );
+      } catch {
+        setEditOrderModal((prev) => (prev ? { ...prev, pincodeLoading: false } : prev));
+      }
+    }
+  };
+
+  const handleSaveOrderDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editOrderModal) return;
+
+    const cleanAddr = editOrderModal.address.trim();
+    const cleanCity = editOrderModal.city.trim();
+    const cleanState = editOrderModal.state.trim();
+    const cleanPin = editOrderModal.pincode.trim();
+    const cleanPhone = editOrderModal.phone.replace(/\D/g, '');
+    const cleanName = editOrderModal.name.trim();
+    const cleanEmail = editOrderModal.email.trim();
+
+    if (!cleanName || cleanAddr.length < 5 || !cleanCity || !cleanState || !/^\d{6}$/.test(cleanPin) || cleanPhone.length < 10) {
+      setEditOrderModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              error: 'Complete customer name, 10-digit phone, street address, city, state, and 6-digit PIN code are required.',
+            }
+          : prev,
+      );
+      return;
+    }
+
+    setEditOrderModal((prev) => (prev ? { ...prev, saving: true, error: null } : prev));
+
+    let updatedItems = undefined;
+    if (editOrderModal.itemName.trim()) {
+      const qty = Math.max(1, Number(editOrderModal.itemQty) || 1);
+      const firstOrig = editOrderModal.originalItems[0];
+      if (editOrderModal.originalItems.length <= 1) {
+        updatedItems = [
+          {
+            id: firstOrig?.id || 'sensein-confirmed-item',
+            name: editOrderModal.itemName.trim(),
+            price: Number(firstOrig?.price ?? editOrderModal.orderTotal ?? 0),
+            quantity: qty,
+            ...(firstOrig?.size ? { size: firstOrig.size } : {}),
+            ...(firstOrig?.image ? { image: firstOrig.image } : {}),
+          },
+        ];
+      } else {
+        updatedItems = editOrderModal.originalItems.map((it, idx) => ({
+          id: it.id || `item-${idx}`,
+          name: idx === 0 ? editOrderModal.itemName.trim() : it.name,
+          price: Number(it.price || 0),
+          quantity: idx === 0 ? qty : Number(it.qty || it.quantity || 1),
+          ...(it.size ? { size: it.size } : {}),
+          ...(it.image ? { image: it.image } : {}),
+        }));
+      }
+    }
+
+    const res = await updateOrderDetailsApi(editOrderModal.orderId, {
+      customer: {
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone.slice(-10),
+        address: cleanAddr,
+        ...(editOrderModal.landmark.trim() ? { landmark: editOrderModal.landmark.trim() } : {}),
+        pincode: cleanPin,
+        city: cleanCity,
+        state: cleanState,
+      },
+      ...(updatedItems ? { items: updatedItems } : {}),
+    });
+
+    if (res?.success && res.order) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === editOrderModal.orderId || o.orderNumber === editOrderModal.orderNumber
+            ? normalizeOrder(res.order)
+            : o,
+        ),
+      );
+      setToast({
+        text: `Shipping address & details updated for ${editOrderModal.orderNumber}.`,
+        type: 'success',
+      });
+      setEditOrderModal(null);
+    } else {
+      setEditOrderModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              saving: false,
+              error: res?.error || 'Could not update order details.',
+            }
+          : prev,
+      );
     }
   };
 
@@ -1716,6 +1889,22 @@ export function AdminDashboard() {
                                   <span>Invoice</span>
                                 </button>
 
+                                {!hasAwb && ord.status !== 'Cancelled' && ord.status !== 'Delivered' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditOrderModal(ord)}
+                                    className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1 shadow-2xs cursor-pointer ${
+                                      ord.needsAddressConfirmation || !ord.pincode || ord.address === 'Address Missing - Confirm with Customer'
+                                        ? 'bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800'
+                                        : 'bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal'
+                                    }`}
+                                    title="Edit customer shipping address and item details before dispatch"
+                                  >
+                                    <Edit2 className="w-3 h-3" />
+                                    <span>{ord.needsAddressConfirmation ? 'Confirm Address' : 'Edit Address'}</span>
+                                  </button>
+                                )}
+
                                 {ord.status === 'Pending Confirmation' ? (
                                   <button
                                     type="button"
@@ -2619,6 +2808,205 @@ export function AdminDashboard() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Update Customer Address & Details Modal (Pre-Dispatch) */}
+      {editOrderModal?.isOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white border border-border rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-border pb-3">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-charcoal">
+                  Confirm Customer Shipping Details
+                </h3>
+                <p className="text-xs text-charcoal-muted mt-0.5 font-mono">
+                  Order: {editOrderModal.orderNumber}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditOrderModal(null)}
+                className="p-1.5 text-charcoal-muted hover:text-charcoal rounded-lg hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editOrderModal.error && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-medium">
+                {editOrderModal.error}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveOrderDetails} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    Customer Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editOrderModal.name}
+                    onChange={(e) => setEditOrderModal((p) => (p ? { ...p, name: e.target.value } : p))}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    Phone Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={editOrderModal.phone}
+                    onChange={(e) => setEditOrderModal((p) => (p ? { ...p, phone: e.target.value } : p))}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                  Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={editOrderModal.email}
+                  onChange={(e) => setEditOrderModal((p) => (p ? { ...p, email: e.target.value } : p))}
+                  className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                  Full Street Address *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="House/Flat No, Society/Building, Street, Area"
+                  value={editOrderModal.address}
+                  onChange={(e) => setEditOrderModal((p) => (p ? { ...p, address: e.target.value } : p))}
+                  className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    Landmark (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={editOrderModal.landmark}
+                    onChange={(e) => setEditOrderModal((p) => (p ? { ...p, landmark: e.target.value } : p))}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    6-Digit PIN Code * {editOrderModal.pincodeLoading && <span className="text-plum font-normal">(Looking up...)</span>}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={editOrderModal.pincode}
+                    onChange={(e) => handleEditOrderPincodeChange(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum font-mono font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    City *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editOrderModal.city}
+                    onChange={(e) => setEditOrderModal((p) => (p ? { ...p, city: e.target.value } : p))}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    State *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editOrderModal.state}
+                    onChange={(e) => setEditOrderModal((p) => (p ? { ...p, state: e.target.value } : p))}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border">
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    Product / Formulation Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Curly Hair Shampoo with Hair Mask"
+                    value={editOrderModal.itemName}
+                    onChange={(e) => setEditOrderModal((p) => (p ? { ...p, itemName: e.target.value } : p))}
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-charcoal-muted mb-1">
+                    Qty
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editOrderModal.itemQty}
+                    onChange={(e) =>
+                      setEditOrderModal((p) =>
+                        p ? { ...p, itemQty: Math.max(1, parseInt(e.target.value, 10) || 1) } : p,
+                      )
+                    }
+                    className="w-full px-3 py-2 bg-[#FAF7F5] border border-border rounded-lg focus:outline-none focus:border-plum"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-border flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditOrderModal(null)}
+                  className="px-4 py-2 bg-[#FAF7F5] hover:bg-neutral-200 rounded-lg text-xs font-semibold text-charcoal cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editOrderModal.saving}
+                  className="px-4 py-2 bg-plum hover:bg-plum-hover text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                >
+                  {editOrderModal.saving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Save & Unlock Dispatch</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

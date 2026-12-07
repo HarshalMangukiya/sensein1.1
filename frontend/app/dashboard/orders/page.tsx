@@ -68,12 +68,12 @@ export default function OrdersPage() {
   const [copiedAWB, setCopiedAWB] = useState<string | null>(null);
   const autoTrackOpenedRef = useRef(false);
 
-  const loadOrders = useCallback(async () => {
+  const loadOrders = useCallback(async (silent = false) => {
     if (!user) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const userIdentifier = user.email || user.id;
       const data = await fetchUserOrders(userIdentifier);
@@ -81,13 +81,32 @@ export default function OrdersPage() {
     } catch (err) {
       console.error('Failed to load user orders:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
-    loadOrders();
+    loadOrders(false);
   }, [loadOrders]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user) return;
+    const handleFocusRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadOrders(true);
+      }
+    };
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadOrders(true);
+    }, 30000);
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, [user, loadOrders]);
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -177,7 +196,7 @@ export default function OrdersPage() {
         </div>
         <button
           type="button"
-          onClick={loadOrders}
+          onClick={() => loadOrders(false)}
           disabled={loading}
           className="self-start sm:self-auto px-3.5 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg inline-flex items-center gap-2 shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
         >
@@ -379,7 +398,14 @@ export default function OrdersPage() {
                     <div className="text-xs text-charcoal-muted bg-[#FDFBF9] p-3 rounded border border-border space-y-0.5">
                       <strong className="text-charcoal font-semibold block">Delivery Address:</strong>
                       <p>
-                        {order.customer.name} • {order.customer.address}, {order.customer.city} - {order.customer.pincode}
+                        {[
+                          order.customer.name,
+                          order.customer.address,
+                          [order.customer.city, order.customer.state].filter(Boolean).join(', '),
+                          order.customer.pincode,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
                       </p>
                       <p>
                         Carrier: {order.carrier || 'Delhivery Express Priority'}

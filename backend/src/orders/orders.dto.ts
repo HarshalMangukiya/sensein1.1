@@ -166,3 +166,18 @@ export class UpdateAdminVisibilityDto {
   @IsBoolean()
   hidden: boolean;
 }
+
+export class UpdateOrderDetailsDto {
+  @ApiProperty({ type: CreateOrderCustomerDto })
+  @ValidateNested()
+  @Type(() => CreateOrderCustomerDto)
+  @IsDefined()
+  customer: CreateOrderCustomerDto;
+
+  @ApiProperty({ type: [OrderItemDto], required: false })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OrderItemDto)
+  items?: OrderItemDto[];
+}
