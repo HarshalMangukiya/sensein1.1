@@ -123,31 +123,64 @@ export default function CheckoutPage() {
     setVerifyingReturn(true);
 
     (async () => {
-      try {
-        const verified = await verifyCashfreePayment({ order_id: cfOrderId });
-        const draftRaw = sessionStorage.getItem('sensein_pending_cf_order');
-        sessionStorage.removeItem('sensein_pending_cf_order');
+      const readStoredDraft = () => {
+        try {
+          const s =
+            sessionStorage.getItem('sensein_pending_cf_order') ||
+            localStorage.getItem('sensein_pending_cf_order');
+          return s ? JSON.parse(s) : null;
+        } catch {
+          return null;
+        }
+      };
 
-        const draft = draftRaw ? JSON.parse(draftRaw) : null;
-        if (draft) {
-          const orderRecord = await placeOrder({
-            customer: draft.customer,
-            items: draft.items,
-            subtotal: draft.subtotal,
-            discount: draft.discount,
-            couponCode: draft.couponCode,
-            shippingFee: draft.shippingFee,
-            total: draft.total,
-            paymentMethod: 'cashfree',
-            paymentStatus: 'PAID',
-            cashfreeOrderId: verified.orderId || cfOrderId,
-            cashfreePaymentId: verified.paymentId,
-            freeGifts: draft.freeGifts || [],
-          });
+      const clearStoredDraft = () => {
+        try {
+          sessionStorage.removeItem('sensein_pending_cf_order');
+          localStorage.removeItem('sensein_pending_cf_order');
+        } catch {
+          // Ignore storage error
+        }
+      };
+
+      try {
+        const stored = readStoredDraft();
+        const matchingDraft =
+          stored && (!stored.orderId || stored.orderId === cfOrderId) ? stored : null;
+
+        const verified = await verifyCashfreePayment({
+          order_id: cfOrderId,
+          orderDraft: matchingDraft || undefined,
+        });
+
+        let orderRecord = verified?.order;
+        if (!orderRecord || (orderRecord.needsAddressConfirmation && matchingDraft)) {
+          if (matchingDraft) {
+            orderRecord = await placeOrder({
+              customer: matchingDraft.customer,
+              items: matchingDraft.items,
+              subtotal: matchingDraft.subtotal,
+              discount: matchingDraft.discount,
+              couponCode: matchingDraft.couponCode,
+              shippingFee: matchingDraft.shippingFee,
+              total: matchingDraft.total,
+              paymentMethod: 'cashfree',
+              paymentStatus: 'PAID',
+              cashfreeOrderId: verified.orderId || cfOrderId,
+              cashfreePaymentId: verified.paymentId,
+              freeGifts: matchingDraft.freeGifts || [],
+            });
+          }
+        }
+
+        if (orderRecord) {
+          clearStoredDraft();
           setOrderConfirmed(orderRecord);
           clearCart();
         } else {
-          alert(`Payment confirmed (Order ID: ${cfOrderId}). Please check My Orders for your order confirmation.`);
+          alert(
+            `Payment verified (Cashfree Order: ${cfOrderId}), but order confirmation details could not load yet. Please check My Orders or contact support.`,
+          );
         }
       } catch (err: any) {
         console.error('Cashfree redirect verification error:', err);
@@ -229,7 +262,19 @@ export default function CheckoutPage() {
         ? `${origin}/checkout?cf_order_id={order_id}`
         : undefined;
 
-      // 2. Create Cashfree order & payment session on NestJS backend
+      const orderDraft = {
+        userId: user?.id,
+        customer: { ...formData, userId: user?.id },
+        items,
+        subtotal,
+        discount,
+        couponCode: couponCode || undefined,
+        shippingFee: shipping,
+        total: finalTotal,
+        freeGifts: unlockedGifts,
+      };
+
+      // 2. Create Cashfree order & payment session + persist checkout draft in MongoDB
       const orderRes = await createCashfreeOrder({
         amount: finalTotal,
         currency: 'INR',
@@ -242,7 +287,12 @@ export default function CheckoutPage() {
           customerName: formData.name,
           email: formData.email,
           userId: user?.id,
+          address: formData.address,
+          city: formData.city,
+          state: formData.state,
+          pincode: formData.pincode,
         },
+        orderDraft,
       });
 
       if (!orderRes || !orderRes.paymentSessionId || !orderRes.orderId) {
@@ -251,25 +301,46 @@ export default function CheckoutPage() {
         return;
       }
 
-      // Persist pending order details in sessionStorage for redirect fallback
+      const serializedDraft = JSON.stringify({
+        orderId: orderRes.orderId,
+        ...orderDraft,
+      });
+      const clearStoredDraft = () => {
+        try {
+          sessionStorage.removeItem('sensein_pending_cf_order');
+          localStorage.removeItem('sensein_pending_cf_order');
+        } catch {
+          // Ignore storage error
+        }
+      };
+
+      // Persist pending order details in both sessionStorage & localStorage for redirect fallback
       try {
-        sessionStorage.setItem(
-          'sensein_pending_cf_order',
-          JSON.stringify({
-            orderId: orderRes.orderId,
-            customer: { ...formData, userId: user?.id },
-            items,
-            subtotal,
-            discount,
-            couponCode,
-            shippingFee: shipping,
-            total: finalTotal,
-            freeGifts: unlockedGifts,
-          }),
-        );
+        sessionStorage.setItem('sensein_pending_cf_order', serializedDraft);
+        localStorage.setItem('sensein_pending_cf_order', serializedDraft);
       } catch {
         // Ignore storage quota issues
       }
+
+      const finalizePaidCheckout = async (cfOrderIdToVerify: string) => {
+        const verified = await verifyCashfreePayment({
+          order_id: cfOrderIdToVerify,
+          orderDraft,
+        });
+        let orderRecord = verified?.order;
+        if (!orderRecord || orderRecord.needsAddressConfirmation) {
+          orderRecord = await placeOrder({
+            ...orderDraft,
+            paymentMethod: 'cashfree',
+            paymentStatus: 'PAID',
+            cashfreeOrderId: verified.orderId || cfOrderIdToVerify,
+            cashfreePaymentId: verified.paymentId,
+          });
+        }
+        clearStoredDraft();
+        setOrderConfirmed(orderRecord);
+        clearCart();
+      };
 
       // 3. Initialize & launch Cashfree Checkout modal
       const cfMode =
@@ -289,41 +360,19 @@ export default function CheckoutPage() {
       }
 
       if (result?.paymentDetails) {
-        const verified = await verifyCashfreePayment({
-          order_id: orderRes.orderId,
-        });
-
-        sessionStorage.removeItem('sensein_pending_cf_order');
-
-        // Save verified PAID order in MongoDB Atlas
-        const orderRecord = await placeOrder({
-          customer: { ...formData, userId: user?.id },
-          items,
-          subtotal,
-          discount,
-          couponCode,
-          shippingFee: shipping,
-          total: finalTotal,
-          paymentMethod: 'cashfree',
-          paymentStatus: 'PAID',
-          cashfreeOrderId: verified.orderId || orderRes.orderId,
-          cashfreePaymentId: verified.paymentId,
-          freeGifts: unlockedGifts,
-        });
-
-        setOrderConfirmed(orderRecord);
-        clearCart();
-      } else if (result?.error) {
-        sessionStorage.removeItem('sensein_pending_cf_order');
-        setLoading(false);
-        if (result.error?.code !== 'payment_aborted') {
-          alert(result.error?.message || 'Payment could not be completed. Please try again.');
-        }
+        await finalizePaidCheckout(orderRes.orderId);
       } else {
-        sessionStorage.removeItem('sensein_pending_cf_order');
+        // Customer may have completed UPI 2FA on a retry after a prior dropped attempt or closed modal late;
+        // always check authoritative Cashfree status before treating checkout as unpaid.
+        try {
+          await finalizePaidCheckout(orderRes.orderId);
+        } catch {
+          if (result?.error && result.error?.code !== 'payment_aborted') {
+            alert(result.error?.message || 'Payment could not be completed. Please try again.');
+          }
+        }
       }
     } catch (err: any) {
-      sessionStorage.removeItem('sensein_pending_cf_order');
       setLoading(false);
       console.error('Cashfree checkout failed:', err);
       alert(err?.message || 'Unable to process Cashfree payment. Please try again.');

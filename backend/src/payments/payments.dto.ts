@@ -45,6 +45,10 @@ export class CreateOrderDto {
   @ApiProperty({ required: false })
   @IsOptional()
   notes?: Record<string, any>;
+
+  @ApiProperty({ required: false, description: 'Full checkout order draft persisted before payment redirect' })
+  @IsOptional()
+  orderDraft?: Record<string, any>;
 }
 
 export class VerifyPaymentDto {
@@ -57,4 +61,27 @@ export class VerifyPaymentDto {
   @IsOptional()
   @IsString()
   cf_payment_id?: string;
+
+  @ApiProperty({ required: false, description: 'Fallback checkout order draft if draft was not persisted prior' })
+  @IsOptional()
+  orderDraft?: Record<string, any>;
+}
+
+export class RecoverOrderDto {
+  @ApiProperty({ example: 'SEN_1796553382169_29ysx' })
+  @IsString()
+  @IsNotEmpty()
+  cashfreeOrderId: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  overrideDraft?: Record<string, any>;
+}
+
+export class ReconcileSettledDto {
+  @ApiProperty({ required: false, default: 14 })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  days?: number;
 }

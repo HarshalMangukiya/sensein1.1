@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException, BadRequestException, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  InternalServerErrorException,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Order, OrderDocument } from './order.schema';
@@ -25,6 +32,9 @@ export interface OrderRecord {
   carrier?: string;
   trackingUrl?: string;
   shipment?: any;
+  needsAddressConfirmation?: boolean;
+  recoveryNote?: string;
+  recoveredFromCashfree?: boolean;
   createdAt: string;
   freeGifts: string[];
 }
@@ -123,13 +133,102 @@ export class OrdersService implements OnModuleInit {
     }
   }
 
-  async create(dto: CreateOrderDto): Promise<OrderRecord> {
-    const orderNumber = `SEN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-    const id = `ord_${Math.random().toString(36).substring(2, 10)}`;
-    const finalUserId = dto.userId || dto.customer?.userId || (dto.customer?.email ? String(dto.customer.email).toLowerCase().trim() : undefined);
+  private formatSavedOrder(doc: any): OrderRecord {
+    const awb = doc.awbNumber || doc.shipment?.awb;
+    return {
+      id: doc._id?.toString() || doc.id || doc.orderNumber,
+      orderNumber: doc.orderNumber,
+      customer: doc.customer,
+      items: doc.items || [],
+      subtotal: doc.subtotal,
+      discount: doc.discount,
+      couponCode: doc.couponCode,
+      shippingFee: doc.shippingFee,
+      total: doc.total,
+      paymentMethod: doc.paymentMethod,
+      paymentStatus: doc.paymentStatus as any,
+      orderStatus: (doc.orderStatus || 'PENDING_CONFIRMATION') as any,
+      cashfreeOrderId: doc.cashfreeOrderId,
+      cashfreePaymentId: doc.cashfreePaymentId,
+      awbNumber: awb,
+      carrier: doc.carrier,
+      trackingUrl:
+        doc.trackingUrl ||
+        doc.shipment?.trackingUrl ||
+        (awb ? `https://www.delhivery.com/track/package/${awb}` : undefined),
+      needsAddressConfirmation: Boolean(doc.needsAddressConfirmation),
+      recoveryNote: doc.recoveryNote,
+      recoveredFromCashfree: Boolean(doc.recoveredFromCashfree),
+      createdAt:
+        doc.createdAt instanceof Date
+          ? doc.createdAt.toISOString()
+          : doc.createdAt || new Date().toISOString(),
+      freeGifts: doc.freeGifts || [],
+    };
+  }
 
-    const orderData: any = {
-      orderNumber,
+  async create(dto: CreateOrderDto): Promise<OrderRecord> {
+    const cleanCfOrderId = dto.cashfreeOrderId ? String(dto.cashfreeOrderId).trim() || undefined : undefined;
+    const cleanCfPaymentId = dto.cashfreePaymentId ? String(dto.cashfreePaymentId).trim() || undefined : undefined;
+    const explicitPaymentStatus = String(dto.paymentStatus || '').trim().toUpperCase();
+
+    if (['FAILED', 'USER_DROPPED', 'CANCELLED'].includes(explicitPaymentStatus)) {
+      throw new BadRequestException(`Cannot create order for ${explicitPaymentStatus} payment.`);
+    }
+
+    const finalUserId =
+      dto.userId ||
+      dto.customer?.userId ||
+      (dto.customer?.email ? String(dto.customer.email).toLowerCase().trim() : undefined);
+
+    const isPlaceholderCust = (cust: any) =>
+      !cust?.address || cust.address === 'Address Missing - Confirm with Customer' || !cust.pincode;
+    const isPlaceholderItems = (items: any) =>
+      !Array.isArray(items) || items.length === 0 || items.some((i: any) => Boolean(i?.isRecoveryPlaceholder));
+
+    const dedupOrConditions: any[] = [];
+    if (cleanCfOrderId) dedupOrConditions.push({ cashfreeOrderId: cleanCfOrderId });
+    if (cleanCfPaymentId) dedupOrConditions.push({ cashfreePaymentId: cleanCfPaymentId });
+
+    if (dedupOrConditions.length > 0) {
+      const existing: any = await this.orderModel.findOne({ $or: dedupOrConditions });
+      if (existing) {
+        const patch: Record<string, any> = {};
+        if (cleanCfOrderId && !existing.cashfreeOrderId) patch.cashfreeOrderId = cleanCfOrderId;
+        if (cleanCfPaymentId && !existing.cashfreePaymentId) patch.cashfreePaymentId = cleanCfPaymentId;
+        if (explicitPaymentStatus === 'PAID' && existing.paymentStatus !== 'PAID') {
+          patch.paymentStatus = 'PAID';
+        }
+        if (isPlaceholderCust(existing.customer) && dto.customer && !isPlaceholderCust(dto.customer)) {
+          patch.customer = { ...dto.customer, userId: finalUserId };
+          patch.needsAddressConfirmation = false;
+          patch.recoveryNote = undefined;
+        }
+        if (isPlaceholderItems(existing.items) && !isPlaceholderItems(dto.items)) {
+          patch.items = dto.items;
+          patch.subtotal = dto.subtotal;
+          patch.discount = dto.discount;
+          patch.shippingFee = dto.shippingFee;
+          if (dto.couponCode) patch.couponCode = dto.couponCode;
+          if (Array.isArray(dto.freeGifts)) patch.freeGifts = dto.freeGifts;
+        }
+
+        const merged =
+          Object.keys(patch).length > 0
+            ? await this.orderModel.findByIdAndUpdate(existing._id, { $set: patch }, { new: true })
+            : existing;
+
+        const record = this.formatSavedOrder(merged || existing);
+        this.ordersStore.set(record.id, record);
+        this.ordersStore.set(record.orderNumber, record);
+        return record;
+      }
+    }
+
+    const paymentStatusResolved =
+      explicitPaymentStatus || ((dto.paymentMethod || '').toLowerCase() === 'cod' ? 'PENDING' : 'PAID');
+
+    const baseOrderData: any = {
       userId: finalUserId,
       customer: {
         ...dto.customer,
@@ -138,53 +237,60 @@ export class OrdersService implements OnModuleInit {
       items: dto.items,
       subtotal: dto.subtotal,
       discount: dto.discount,
-      couponCode: dto.couponCode,
+      ...(dto.couponCode ? { couponCode: dto.couponCode } : {}),
       shippingFee: dto.shippingFee,
       total: dto.total,
       paymentMethod: dto.paymentMethod || 'cashfree',
-      paymentStatus: dto.paymentStatus || ((dto.paymentMethod || '').toLowerCase() === 'cod' ? 'PENDING' : 'PAID'),
+      paymentStatus: paymentStatusResolved,
       orderStatus: 'PENDING_CONFIRMATION',
-      cashfreeOrderId: (dto as any).cashfreeOrderId,
-      cashfreePaymentId: (dto as any).cashfreePaymentId,
+      ...(cleanCfOrderId ? { cashfreeOrderId: cleanCfOrderId } : {}),
+      ...(cleanCfPaymentId ? { cashfreePaymentId: cleanCfPaymentId } : {}),
       carrier: 'Delhivery Express Priority',
       freeGifts: dto.freeGifts || [],
+      needsAddressConfirmation: false,
     };
 
-    let savedId = id;
-    try {
-      const createdOrder = await this.orderModel.create(orderData);
-      savedId = createdOrder._id.toString();
-      this.logger.log(`Order successfully stored in MongoDB Atlas: ${orderNumber} (ID: ${savedId}) [PENDING_CONFIRMATION]`);
-    } catch (err: any) {
-      this.logger.warn(`MongoDB order storage error: ${err.message}`);
+    let createdOrder: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const orderNumber = `SEN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+      try {
+        createdOrder = await this.orderModel.create({
+          ...baseOrderData,
+          orderNumber,
+        });
+        break;
+      } catch (err: any) {
+        if (err?.code === 11000 && cleanCfOrderId) {
+          const raceExisting = await this.orderModel.findOne({ cashfreeOrderId: cleanCfOrderId });
+          if (raceExisting) {
+            const record = this.formatSavedOrder(raceExisting);
+            this.ordersStore.set(record.id, record);
+            this.ordersStore.set(record.orderNumber, record);
+            return record;
+          }
+        }
+        if (err?.code === 11000 && err?.keyPattern?.orderNumber && attempt < 2) {
+          continue;
+        }
+        this.logger.error(`MongoDB order storage failed: ${err?.message}`);
+        throw new InternalServerErrorException(
+          `Failed to save order in database: ${err?.message || 'unknown error'}`,
+        );
+      }
     }
 
-    this.logger.log(`Order ${orderNumber} saved with Pending Confirmation status (no automatic AWB generated).`);
+    if (!createdOrder) {
+      throw new InternalServerErrorException('Failed to allocate unique order number.');
+    }
 
-    const orderRecord: OrderRecord = {
-      id: savedId,
-      orderNumber,
-      customer: orderData.customer,
-      items: orderData.items,
-      subtotal: orderData.subtotal,
-      discount: orderData.discount,
-      couponCode: orderData.couponCode,
-      shippingFee: orderData.shippingFee,
-      total: orderData.total,
-      paymentMethod: orderData.paymentMethod,
-      paymentStatus: orderData.paymentStatus as any,
-      orderStatus: 'PENDING_CONFIRMATION',
-      cashfreeOrderId: orderData.cashfreeOrderId,
-      cashfreePaymentId: orderData.cashfreePaymentId,
-      awbNumber: undefined,
-      carrier: orderData.carrier,
-      trackingUrl: undefined,
-      createdAt: new Date().toISOString(),
-      freeGifts: orderData.freeGifts,
-    };
+    const savedId = createdOrder._id.toString();
+    this.logger.log(
+      `Order successfully stored in MongoDB Atlas: ${createdOrder.orderNumber} (ID: ${savedId}) [PENDING_CONFIRMATION]`,
+    );
 
+    const orderRecord = this.formatSavedOrder(createdOrder);
     this.ordersStore.set(savedId, orderRecord);
-    this.ordersStore.set(orderNumber, orderRecord);
+    this.ordersStore.set(orderRecord.orderNumber, orderRecord);
 
     return orderRecord;
   }
@@ -353,8 +459,10 @@ export class OrdersService implements OnModuleInit {
       const normalized = userIdOrEmail.toLowerCase().trim();
       const isObjectId = userIdOrEmail.match(/^[0-9a-fA-F]{24}$/);
 
+      const escapedEmail = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const conditions: any[] = [
         { 'customer.email': normalized },
+        { 'customer.email': new RegExp(`^${escapedEmail}$`, 'i') },
         { userId: userIdOrEmail },
         { 'customer.userId': userIdOrEmail },
       ];
@@ -598,6 +706,19 @@ export class OrdersService implements OnModuleInit {
         },
         message: `AWB ${existingAwb} is already generated for order ${existing.orderNumber || idOrNumber}.`,
       };
+    }
+
+    const addr = String(existing.customer?.address || '').trim();
+    const pin = String(existing.customer?.pincode || '').trim();
+    if (
+      existing.needsAddressConfirmation ||
+      !addr ||
+      addr === 'Address Missing - Confirm with Customer' ||
+      !/^\d{6}$/.test(pin)
+    ) {
+      throw new BadRequestException(
+        'Order is missing a verified shipping address or 6-digit pincode. Please confirm customer shipping details before generating an AWB.',
+      );
     }
 
     const orderNumber = existing.orderNumber || idOrNumber;

@@ -1,6 +1,13 @@
 import { IsArray, IsEmail, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested, IsDefined } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
+
+const optionalString = () =>
+  Transform(({ value }) => {
+    if (value === null || value === undefined) return undefined;
+    const str = String(value).trim();
+    return str === '' ? undefined : str;
+  });
 
 export class CreateOrderCustomerDto {
   @ApiProperty({ example: 'Aditi Sharma' })
@@ -25,6 +32,7 @@ export class CreateOrderCustomerDto {
 
   @ApiProperty({ example: 'Golf Course Road' })
   @IsOptional()
+  @optionalString()
   @IsString()
   landmark?: string;
 
@@ -45,6 +53,7 @@ export class CreateOrderCustomerDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @optionalString()
   @IsString()
   userId?: string;
 }
@@ -68,11 +77,13 @@ export class OrderItemDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @optionalString()
   @IsString()
   size?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @optionalString()
   @IsString()
   image?: string;
 }
@@ -100,6 +111,7 @@ export class CreateOrderDto {
 
   @ApiProperty({ example: 'LUXE10', required: false })
   @IsOptional()
+  @optionalString()
   @IsString()
   couponCode?: string;
 
@@ -117,10 +129,14 @@ export class CreateOrderDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @optionalString()
+  @IsString()
   cashfreePaymentId?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @optionalString()
+  @IsString()
   cashfreeOrderId?: string;
 
   @ApiProperty({ type: [String], required: false })
@@ -129,11 +145,13 @@ export class CreateOrderDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @optionalString()
   @IsString()
   userId?: string;
 
   @ApiProperty({ required: false, enum: ['PAID', 'PENDING', 'FAILED'] })
   @IsOptional()
+  @optionalString()
   @IsString()
   paymentStatus?: string;
 }

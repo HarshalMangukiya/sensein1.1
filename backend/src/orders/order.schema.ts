@@ -89,11 +89,38 @@ export class Order {
 
   @Prop({ type: [String], default: [] })
   freeGifts: string[];
+
+  @Prop({ default: false })
+  needsAddressConfirmation?: boolean;
+
+  @Prop()
+  recoveryNote?: string;
+
+  @Prop({ default: false })
+  recoveredFromCashfree?: boolean;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);
+
 OrderSchema.index({ 'customer.name': 1 });
 OrderSchema.index({ 'customer.phone': 1 });
 OrderSchema.index({ 'customer.email': 1 });
 OrderSchema.index({ 'customer.city': 1 });
 OrderSchema.index({ createdAt: -1 });
+OrderSchema.index(
+  { cashfreeOrderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      cashfreeOrderId: { $type: 'string', $gt: '' },
+    },
+  },
+);
+OrderSchema.index(
+  { cashfreePaymentId: 1 },
+  {
+    partialFilterExpression: {
+      cashfreePaymentId: { $type: 'string', $gt: '' },
+    },
+  },
+);

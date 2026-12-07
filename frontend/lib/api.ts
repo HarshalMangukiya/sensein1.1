@@ -1405,6 +1405,7 @@ export async function createCashfreeOrder(payload: {
   customerId?: string;
   returnUrl?: string;
   notes?: Record<string, any>;
+  orderDraft?: Record<string, any>;
 }) {
   try {
     const res = await fetch(`${resolveApiBaseUrl()}/payments/create-order`, {
@@ -1426,6 +1427,7 @@ export async function createCashfreeOrder(payload: {
 export async function verifyCashfreePayment(data: {
   order_id: string;
   cf_payment_id?: string;
+  orderDraft?: Record<string, any>;
 }) {
   const res = await fetch(`${resolveApiBaseUrl()}/payments/verify`, {
     method: 'POST',
@@ -1440,37 +1442,19 @@ export async function verifyCashfreePayment(data: {
 }
 
 export async function placeOrder(orderData: any) {
-  const orderNumber = `SEN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-
-  try {
-    const res = await fetch(`${resolveApiBaseUrl()}/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(orderData),
-    });
-    if (res.ok) return await res.json();
-  } catch (e) { }
-
-  return {
-    id: 'ord_' + Date.now(),
-    orderNumber,
-    customer: orderData.customer,
-    items: orderData.items,
-    subtotal: orderData.subtotal,
-    discount: orderData.discount,
-    couponCode: orderData.couponCode,
-    shippingFee: orderData.shippingFee,
-    total: orderData.total,
-    paymentMethod: orderData.paymentMethod,
-    paymentStatus:
-      orderData.paymentMethod === 'cashfree' || orderData.paymentMethod === 'razorpay'
-        ? 'PAID'
-        : 'PENDING',
-    orderStatus: 'PENDING_CONFIRMATION',
-    carrier: 'Delhivery Express Priority',
-    createdAt: new Date().toISOString(),
-    freeGifts: orderData.freeGifts || [],
-  };
+  const res = await fetch(`${resolveApiBaseUrl()}/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(orderData),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = Array.isArray(data?.message)
+      ? data.message.join(', ')
+      : data?.message || `Failed to persist order on server (HTTP ${res.status})`;
+    throw new Error(msg);
+  }
+  return data;
 }
 
 export async function fetchUserOrders(userIdOrEmail: string): Promise<any[]> {
@@ -1631,6 +1615,69 @@ export async function updateOrderStatusApi(orderId: string, status: string): Pro
   } catch (err: any) {
     console.warn('Failed to update order status in MongoDB:', err);
     return { success: false, error: err.message || 'Network connection failed' };
+  }
+}
+
+export async function recoverCashfreeOrderApi(
+  cashfreeOrderId: string,
+  overrideDraft?: Record<string, any>,
+): Promise<any> {
+  try {
+    let token = getAdminToken();
+    if (!token) token = await ensureAdminToken();
+    const url = `${resolveApiBaseUrl()}/payments/recover`;
+    let res = await fetch(url, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(true),
+      body: JSON.stringify({ cashfreeOrderId: cashfreeOrderId.trim(), overrideDraft }),
+    });
+    if (res.status === 401) {
+      const refreshed = await ensureAdminToken();
+      if (refreshed) {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { ...getAdminAuthHeaders(true), Authorization: `Bearer ${refreshed}` },
+          body: JSON.stringify({ cashfreeOrderId: cashfreeOrderId.trim(), overrideDraft }),
+        });
+      }
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data?.message || `HTTP ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Recovery request failed' };
+  }
+}
+
+export async function reconcileCashfreeOrdersApi(days = 14): Promise<any> {
+  try {
+    let token = getAdminToken();
+    if (!token) token = await ensureAdminToken();
+    const url = `${resolveApiBaseUrl()}/payments/reconcile-settled`;
+    let res = await fetch(url, {
+      method: 'POST',
+      headers: getAdminAuthHeaders(true),
+      body: JSON.stringify({ days }),
+    });
+    if (res.status === 401) {
+      const refreshed = await ensureAdminToken();
+      if (refreshed) {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { ...getAdminAuthHeaders(true), Authorization: `Bearer ${refreshed}` },
+          body: JSON.stringify({ days }),
+        });
+      }
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data?.message || `HTTP ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Reconciliation request failed' };
   }
 }
 

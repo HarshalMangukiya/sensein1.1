@@ -10,11 +10,16 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { PaymentsService } from './payments.service';
-import { CreateOrderDto, VerifyPaymentDto } from './payments.dto';
+import {
+  CreateOrderDto,
+  ReconcileSettledDto,
+  RecoverOrderDto,
+  VerifyPaymentDto,
+} from './payments.dto';
 import { AdminGuard } from '../auth/admin.guard';
 
 @ApiTags('Payments')
-@Controller('payments')
+@Controller(['payments', 'api/payments'])
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
@@ -44,6 +49,23 @@ export class PaymentsController {
     return this.paymentsService.getPaymentDetails(paymentId);
   }
 
+  @Post('recover')
+  @UseGuards(AdminGuard)
+  @ApiOperation({ summary: 'Recover a PAID Cashfree order into MongoDB idempotently' })
+  async recoverOrder(@Body() dto: RecoverOrderDto) {
+    return this.paymentsService.recoverOrderByCashfreeId(
+      dto.cashfreeOrderId,
+      dto.overrideDraft,
+    );
+  }
+
+  @Post('reconcile-settled')
+  @UseGuards(AdminGuard)
+  @ApiOperation({ summary: 'Reconcile recent settled Cashfree payments against website orders' })
+  async reconcileSettled(@Body() dto: ReconcileSettledDto) {
+    return this.paymentsService.reconcileSettledOrders(dto?.days ?? 14);
+  }
+
   @Post('webhook')
   @ApiOperation({ summary: 'Cashfree payment events webhook listener' })
   async handleWebhook(
@@ -52,9 +74,13 @@ export class PaymentsController {
     @Headers('x-webhook-signature') signature: string,
     @Headers('x-webhook-timestamp') timestamp: string,
   ) {
-    const rawBody =
-      req?.rawBody ||
-      (typeof body === 'string' ? body : JSON.stringify(body || {}));
+    const rawBody = Buffer.isBuffer(req?.rawBody)
+      ? req.rawBody.toString('utf8')
+      : typeof req?.rawBody === 'string'
+      ? req.rawBody
+      : typeof body === 'string'
+      ? body
+      : JSON.stringify(body || {});
     return this.paymentsService.handleWebhook(rawBody, body, signature, timestamp);
   }
 }

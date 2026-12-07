@@ -65,6 +65,8 @@ import {
   requestDelhiveryPickupApi,
   trackDelhiveryAwbApi,
   fetchCouponsApi,
+  recoverCashfreeOrderApi,
+  reconcileCashfreeOrdersApi,
 } from '@/lib/api';
 import { PRODUCT_CATEGORIES, isComboCategory, matchesCategory } from '@/lib/categories';
 
@@ -178,6 +180,9 @@ const normalizeOrder = (ord: any) => {
     carrier: ord.carrier || 'Delhivery Express Priority',
     trackingUrl: ord.trackingUrl || ord.shipment?.trackingUrl || '',
     shipment: ord.shipment || null,
+    needsAddressConfirmation: Boolean(ord.needsAddressConfirmation),
+    recoveryNote: ord.recoveryNote || '',
+    recoveredFromCashfree: Boolean(ord.recoveredFromCashfree),
   };
 };
 
@@ -214,6 +219,7 @@ export function AdminDashboard() {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [awbGeneratingId, setAwbGeneratingId] = useState<string | null>(null);
+  const [cashfreeSyncing, setCashfreeSyncing] = useState(false);
   const inFlightAwbOrdersRef = useRef<Set<string>>(new Set());
   const [invoiceOrder, setInvoiceOrder] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -290,6 +296,56 @@ export function AdminDashboard() {
   React.useEffect(() => {
     fetchOrders(debouncedSearch, orderFilter);
   }, [debouncedSearch, orderFilter, activeTab]);
+
+  const handleReconcileCashfree = async () => {
+    try {
+      setCashfreeSyncing(true);
+      const res = await reconcileCashfreeOrdersApi(14);
+      if (res?.success) {
+        await fetchOrders();
+        if (res.recoveredCount > 0) {
+          setToast({
+            text: `Recovered ${res.recoveredCount} missing paid Cashfree order(s) into Admin Panel.`,
+            type: 'success',
+          });
+        } else {
+          setToast({
+            text: `Checked ${res.scannedCount || 0} settled Cashfree payment(s); all are already synced.`,
+            type: 'info',
+          });
+        }
+      } else {
+        setToast({ text: res?.error || 'Cashfree reconciliation failed.', type: 'error' });
+      }
+    } finally {
+      setCashfreeSyncing(false);
+    }
+  };
+
+  const handleRecoverByCfId = async () => {
+    const cfId = window.prompt('Enter Cashfree Order ID (e.g. SEN_1796553382169_29ysx):');
+    if (!cfId || !cfId.trim()) return;
+    try {
+      setCashfreeSyncing(true);
+      const res = await recoverCashfreeOrderApi(cfId.trim());
+      if (res?.success) {
+        await fetchOrders();
+        setToast({
+          text: res.alreadyExisted
+            ? `Order ${res.order?.orderNumber || cfId} is already synced in database.`
+            : `Recovered PAID order ${res.order?.orderNumber || cfId} into Admin Panel.`,
+          type: 'success',
+        });
+      } else {
+        setToast({
+          text: res?.reason || res?.error || 'Could not recover order from Cashfree.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setCashfreeSyncing(false);
+    }
+  };
 
   // Sync live products directly from MongoDB Atlas
   const refreshProducts = React.useCallback(async (silent = false) => {
@@ -1193,15 +1249,36 @@ export function AdminDashboard() {
                   <h2 className="text-2xl font-serif font-bold text-charcoal tracking-tight">Order Management</h2>
                   <p className="text-xs text-charcoal-muted mt-1">Review orders, update dispatch state, and view airway bills.</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => fetchOrders('', 'All')}
-                  disabled={ordersLoading}
-                  className="px-3.5 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 text-plum ${ordersLoading ? 'animate-spin' : ''}`} />
-                  <span>Sync Orders</span>
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleReconcileCashfree}
+                    disabled={cashfreeSyncing || ordersLoading}
+                    className="px-3.5 py-2 bg-[#FAF7F5] hover:bg-plum/10 border border-plum/30 text-plum text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                    title="Scan Cashfree settled payments from the last 14 days and recover any missing paid orders"
+                  >
+                    <ShieldCheck className={`w-3.5 h-3.5 text-plum ${cashfreeSyncing ? 'animate-pulse' : ''}`} />
+                    <span>{cashfreeSyncing ? 'Reconciling...' : 'Sync Cashfree'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRecoverByCfId}
+                    disabled={cashfreeSyncing || ordersLoading}
+                    className="px-3 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                    title="Verify and recover a specific Cashfree Order ID"
+                  >
+                    <span>Recover CF ID</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fetchOrders('', 'All')}
+                    disabled={ordersLoading}
+                    className="px-3.5 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-plum ${ordersLoading ? 'animate-spin' : ''}`} />
+                    <span>Sync Orders</span>
+                  </button>
+                </div>
               </div>
 
               {/* Filters & Search Toolbar */}
@@ -1315,8 +1392,22 @@ export function AdminDashboard() {
 
                             <td className="p-4">
                               <p className="font-semibold text-charcoal">{ord.customer}</p>
-                              <p className="text-[10px] text-charcoal-muted">{ord.city}</p>
+                              <p className="text-[10px] text-charcoal-muted">{ord.city || 'City Pending'}</p>
                               <p className="text-[10px] text-charcoal-subtle font-mono">{ord.phone}</p>
+                              {ord.email && (
+                                <p className="text-[10px] text-charcoal-subtle truncate max-w-[180px]" title={ord.email}>
+                                  {ord.email}
+                                </p>
+                              )}
+                              {(ord.needsAddressConfirmation || ord.recoveryNote) && (
+                                <span
+                                  className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-semibold"
+                                  title={ord.recoveryNote || 'Confirm shipping address and items with customer before dispatching.'}
+                                >
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  <span>Address / Items Confirmation Needed</span>
+                                </span>
+                              )}
                             </td>
 
                             <td className="p-4">
@@ -1346,9 +1437,14 @@ export function AdminDashboard() {
                                   {ord.paymentMethod}
                                 </span>
                               </div>
+                              {ord.cashfreeOrderId && (
+                                <p className="text-[9px] text-charcoal-muted font-mono mt-1 truncate max-w-[155px]" title={`CF Order: ${ord.cashfreeOrderId}`}>
+                                  CF: {ord.cashfreeOrderId}
+                                </p>
+                              )}
                               {ord.cashfreePaymentId && (
-                                <p className="text-[9px] text-charcoal-subtle font-mono mt-0.5 truncate max-w-[130px]" title={`Payment ID: ${ord.cashfreePaymentId}`}>
-                                  {ord.cashfreePaymentId}
+                                <p className="text-[9px] text-charcoal-subtle font-mono mt-0.5 truncate max-w-[155px]" title={`Payment ID: ${ord.cashfreePaymentId}`}>
+                                  Pay: {ord.cashfreePaymentId}
                                 </p>
                               )}
                             </td>
@@ -1421,14 +1517,21 @@ export function AdminDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => handleDelhiveryShipment(ord)}
-                                    disabled={awbGeneratingId === ord.id}
+                                    disabled={
+                                      awbGeneratingId === ord.id ||
+                                      Boolean(ord.needsAddressConfirmation) ||
+                                      !ord.pincode ||
+                                      ord.address === 'Address Missing - Confirm with Customer'
+                                    }
                                     className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${
                                       hasAwbError
                                         ? 'bg-red-50 hover:bg-red-100 border border-red-300 text-red-700'
                                         : 'bg-[#5A3859] hover:bg-[#6D436C] text-white'
                                     }`}
                                     title={
-                                      hasAwbError
+                                      ord.needsAddressConfirmation || !ord.pincode || ord.address === 'Address Missing - Confirm with Customer'
+                                        ? 'Confirm customer shipping address and 6-digit pincode before generating AWB'
+                                        : hasAwbError
                                         ? `Previous Delhivery attempt failed: ${ord.shipment?.error}. Click to retry.`
                                         : 'Generate Delhivery Airway Bill & Deliver Order'
                                     }

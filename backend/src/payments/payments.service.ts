@@ -7,8 +7,17 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as crypto from 'crypto';
-import { CreateOrderDto, VerifyPaymentDto } from './payments.dto';
+import {
+  CreateOrderDto,
+  ReconcileSettledDto,
+  RecoverOrderDto,
+  VerifyPaymentDto,
+} from './payments.dto';
 import { Order, OrderDocument } from '../orders/order.schema';
+import {
+  PendingCheckout,
+  PendingCheckoutDocument,
+} from './pending-checkout.schema';
 
 @Injectable()
 export class PaymentsService {
@@ -17,6 +26,8 @@ export class PaymentsService {
 
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    @InjectModel(PendingCheckout.name)
+    private readonly pendingCheckoutModel: Model<PendingCheckoutDocument>,
   ) {
     const { appId, secretKey, env } = this.getCashfreeConfig();
     if (appId && secretKey) {
@@ -162,6 +173,24 @@ export class PaymentsService {
       body: JSON.stringify(payload),
     });
 
+    const resolvedCfOrderId = String(data?.order_id || orderId).trim();
+    try {
+      await this.persistPendingCheckoutDraft({
+        cashfreeOrderId: resolvedCfOrderId,
+        cfOrderId: data?.cf_order_id ? String(data.cf_order_id) : undefined,
+        orderAmount,
+        customerName,
+        customerEmail,
+        customerPhone,
+        rawCustomerId,
+        dto,
+      });
+    } catch (draftErr: any) {
+      this.logger.error(
+        `Failed to persist pending checkout draft for ${resolvedCfOrderId}: ${draftErr?.message}`,
+      );
+    }
+
     return {
       success: true,
       environment: env,
@@ -170,6 +199,410 @@ export class PaymentsService {
       paymentSessionId: data.payment_session_id,
       orderStatus: data.order_status,
       order: data,
+    };
+  }
+
+  private cleanOptionalString(val: any): string | undefined {
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    return trimmed ? trimmed : undefined;
+  }
+
+  private isPlaceholderCustomer(customer: any): boolean {
+    if (!customer || typeof customer !== 'object') return true;
+    const addr = String(customer.address || '').trim();
+    const pincode = String(customer.pincode || '').trim();
+    return (
+      !addr ||
+      addr === 'Address Missing - Confirm with Customer' ||
+      !pincode
+    );
+  }
+
+  private isPlaceholderItems(items: any): boolean {
+    if (!Array.isArray(items) || items.length === 0) return true;
+    return items.some((item: any) => Boolean(item?.isRecoveryPlaceholder));
+  }
+
+  private generateOrderNumber(): string {
+    return `SEN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  }
+
+  private formatOrderDocument(doc: any): Record<string, any> {
+    if (!doc) return doc;
+    return {
+      id: doc._id?.toString() || doc.id || doc.orderNumber,
+      orderNumber: doc.orderNumber,
+      userId: doc.userId,
+      customer: doc.customer,
+      items: Array.isArray(doc.items) ? doc.items : [],
+      subtotal: Number(doc.subtotal ?? doc.total ?? 0),
+      discount: Number(doc.discount ?? 0),
+      couponCode: doc.couponCode || undefined,
+      shippingFee: Number(doc.shippingFee ?? 0),
+      total: Number(doc.total ?? 0),
+      paymentMethod: doc.paymentMethod || 'cashfree',
+      paymentStatus: doc.paymentStatus || 'PAID',
+      orderStatus: doc.orderStatus || 'PENDING_CONFIRMATION',
+      cashfreeOrderId: doc.cashfreeOrderId || undefined,
+      cashfreePaymentId: doc.cashfreePaymentId || undefined,
+      cfOrderId: doc.cfOrderId || undefined,
+      cashfreeBankReference: doc.cashfreeBankReference || undefined,
+      awbNumber: doc.awbNumber || doc.shipment?.awb || undefined,
+      carrier: doc.carrier || 'Delhivery Express Priority',
+      trackingUrl: doc.trackingUrl || doc.shipment?.trackingUrl || undefined,
+      needsAddressConfirmation: Boolean(doc.needsAddressConfirmation),
+      recoveryNote: doc.recoveryNote || undefined,
+      recoveredFromCashfree: Boolean(doc.recoveredFromCashfree),
+      createdAt:
+        doc.createdAt instanceof Date
+          ? doc.createdAt.toISOString()
+          : doc.createdAt || new Date().toISOString(),
+      freeGifts: Array.isArray(doc.freeGifts) ? doc.freeGifts : [],
+    };
+  }
+
+  private async persistPendingCheckoutDraft(params: {
+    cashfreeOrderId: string;
+    cfOrderId?: string;
+    orderAmount: number;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    rawCustomerId?: string;
+    dto: CreateOrderDto;
+  }): Promise<void> {
+    const draft =
+      params.dto?.orderDraft && typeof params.dto.orderDraft === 'object'
+        ? params.dto.orderDraft
+        : {};
+    const draftCustomer =
+      draft.customer && typeof draft.customer === 'object' ? draft.customer : {};
+    const notes =
+      params.dto?.notes && typeof params.dto.notes === 'object'
+        ? params.dto.notes
+        : {};
+
+    const resolvedUserId =
+      this.cleanOptionalString(draft.userId) ||
+      this.cleanOptionalString(draftCustomer.userId) ||
+      this.cleanOptionalString(params.dto?.customerId) ||
+      this.cleanOptionalString(notes.userId) ||
+      this.cleanOptionalString(params.rawCustomerId) ||
+      this.cleanOptionalString(params.customerEmail)?.toLowerCase();
+
+    const landmark = this.cleanOptionalString(draftCustomer.landmark);
+    const couponCode = this.cleanOptionalString(draft.couponCode);
+
+    const cleanCustomer: Record<string, any> = {
+      name: this.cleanOptionalString(draftCustomer.name) || params.customerName,
+      email: this.cleanOptionalString(draftCustomer.email) || params.customerEmail,
+      phone: this.cleanOptionalString(draftCustomer.phone) || params.customerPhone,
+      address:
+        this.cleanOptionalString(draftCustomer.address) ||
+        this.cleanOptionalString(notes.address) ||
+        '',
+      city:
+        this.cleanOptionalString(draftCustomer.city) ||
+        this.cleanOptionalString(notes.city) ||
+        '',
+      state:
+        this.cleanOptionalString(draftCustomer.state) ||
+        this.cleanOptionalString(notes.state) ||
+        '',
+      pincode:
+        this.cleanOptionalString(draftCustomer.pincode) ||
+        this.cleanOptionalString(notes.pincode) ||
+        '',
+    };
+    if (landmark) cleanCustomer.landmark = landmark;
+    if (resolvedUserId) cleanCustomer.userId = resolvedUserId;
+
+    const cleanItems = Array.isArray(draft.items) ? draft.items : [];
+    const total = Number(draft.total ?? params.orderAmount) || params.orderAmount;
+    const subtotal = Number(draft.subtotal ?? total) || total;
+    const discount = Number(draft.discount ?? 0) || 0;
+    const shippingFee = Number(draft.shippingFee ?? 0) || 0;
+    const freeGifts = Array.isArray(draft.freeGifts)
+      ? draft.freeGifts.map((g: any) => String(g)).filter(Boolean)
+      : [];
+
+    const updateDoc: Record<string, any> = {
+      cashfreeOrderId: params.cashfreeOrderId,
+      status: 'PENDING',
+      customer: cleanCustomer,
+      items: cleanItems,
+      subtotal,
+      discount,
+      shippingFee,
+      total,
+      freeGifts,
+    };
+    if (params.cfOrderId) updateDoc.cfOrderId = params.cfOrderId;
+    if (resolvedUserId) updateDoc.userId = resolvedUserId;
+    if (couponCode) updateDoc.couponCode = couponCode;
+
+    await this.pendingCheckoutModel.findOneAndUpdate(
+      { cashfreeOrderId: params.cashfreeOrderId },
+      { $set: updateDoc },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
+
+  async ensurePaidOrderSaved(params: {
+    cashfreeOrderId: string;
+    cfOrderId?: string;
+    cfPaymentId?: string;
+    paymentMethod?: string;
+    orderAmount?: number;
+    cashfreeCustomer?: any;
+    draftOverride?: any;
+    paymentTime?: string;
+    source?: 'verify' | 'webhook' | 'recovery';
+    bankReference?: string;
+  }): Promise<{ order: Record<string, any>; created: boolean }> {
+    const cleanCfOrderId = String(params.cashfreeOrderId || '').trim();
+    if (!cleanCfOrderId) {
+      throw new BadRequestException('cashfreeOrderId is required to persist paid order.');
+    }
+
+    const cfPaymentId = params.cfPaymentId ? String(params.cfPaymentId).trim() : undefined;
+    const pendingDraft: any = await this.pendingCheckoutModel
+      .findOne({ cashfreeOrderId: cleanCfOrderId })
+      .lean()
+      .catch(() => null);
+
+    const override =
+      params.draftOverride && typeof params.draftOverride === 'object'
+        ? params.draftOverride
+        : null;
+
+    const draftSource =
+      override && (!this.isPlaceholderCustomer(override.customer) || !this.isPlaceholderItems(override.items))
+        ? override
+        : pendingDraft || override || null;
+
+    let existingOrder: any = await this.orderModel.findOne({
+      $or: [
+        { cashfreeOrderId: cleanCfOrderId },
+        ...(cfPaymentId ? [{ cashfreePaymentId: cfPaymentId }] : []),
+      ],
+    });
+
+    if (existingOrder) {
+      const updates: Record<string, any> = {
+        paymentStatus: 'PAID',
+        cashfreeOrderId: cleanCfOrderId,
+      };
+      if (cfPaymentId) updates.cashfreePaymentId = cfPaymentId;
+      if (params.cfOrderId) updates.cfOrderId = String(params.cfOrderId);
+      if (params.bankReference) updates.cashfreeBankReference = String(params.bankReference);
+
+      if (draftSource) {
+        if (
+          this.isPlaceholderCustomer(existingOrder.customer) &&
+          draftSource.customer &&
+          !this.isPlaceholderCustomer(draftSource.customer)
+        ) {
+          updates.customer = draftSource.customer;
+          updates.needsAddressConfirmation = false;
+          updates.recoveryNote = undefined;
+        }
+        if (
+          this.isPlaceholderItems(existingOrder.items) &&
+          !this.isPlaceholderItems(draftSource.items)
+        ) {
+          updates.items = draftSource.items;
+          if (draftSource.subtotal !== undefined) updates.subtotal = Number(draftSource.subtotal);
+          if (draftSource.discount !== undefined) updates.discount = Number(draftSource.discount);
+          if (draftSource.shippingFee !== undefined) updates.shippingFee = Number(draftSource.shippingFee);
+          if (draftSource.couponCode) updates.couponCode = String(draftSource.couponCode);
+          if (Array.isArray(draftSource.freeGifts)) updates.freeGifts = draftSource.freeGifts;
+        }
+      }
+
+      const updated = await this.orderModel.findByIdAndUpdate(
+        existingOrder._id,
+        { $set: updates },
+        { new: true },
+      );
+
+      await this.pendingCheckoutModel
+        .updateOne(
+          { cashfreeOrderId: cleanCfOrderId },
+          {
+            $set: {
+              status: 'COMPLETED',
+              completedOrderId: existingOrder._id.toString(),
+              completedOrderNumber: existingOrder.orderNumber,
+              completedAt: new Date(),
+            },
+          },
+        )
+        .catch(() => undefined);
+
+      return {
+        order: this.formatOrderDocument(updated || existingOrder),
+        created: false,
+      };
+    }
+
+    const cfCust = params.cashfreeCustomer || {};
+    const draftCustomer = draftSource?.customer || {};
+    const amount = Number(params.orderAmount ?? draftSource?.total ?? 0) || 0;
+
+    const resolvedUserId =
+      this.cleanOptionalString(draftSource?.userId) ||
+      this.cleanOptionalString(draftCustomer?.userId) ||
+      this.cleanOptionalString(cfCust?.customer_id) ||
+      this.cleanOptionalString(draftCustomer?.email || cfCust?.customer_email)?.toLowerCase();
+
+    const hasValidDraftAddress = !this.isPlaceholderCustomer(draftCustomer);
+    const hasValidDraftItems = !this.isPlaceholderItems(draftSource?.items);
+    const missingDetails = !hasValidDraftAddress || !hasValidDraftItems;
+
+    const customer: Record<string, any> = {
+      name:
+        this.cleanOptionalString(draftCustomer.name) ||
+        this.cleanOptionalString(cfCust.customer_name) ||
+        'SENSEIN Customer',
+      email:
+        this.cleanOptionalString(draftCustomer.email) ||
+        this.cleanOptionalString(cfCust.customer_email) ||
+        '',
+      phone:
+        this.cleanOptionalString(draftCustomer.phone) ||
+        this.cleanOptionalString(cfCust.customer_phone) ||
+        '',
+      address: hasValidDraftAddress
+        ? String(draftCustomer.address).trim()
+        : this.cleanOptionalString(draftCustomer.address) ||
+          'Address Missing - Confirm with Customer',
+      city: this.cleanOptionalString(draftCustomer.city) || '',
+      state: this.cleanOptionalString(draftCustomer.state) || '',
+      pincode: this.cleanOptionalString(draftCustomer.pincode) || '',
+    };
+    const draftLandmark = this.cleanOptionalString(draftCustomer.landmark);
+    if (draftLandmark) customer.landmark = draftLandmark;
+    if (resolvedUserId) customer.userId = resolvedUserId;
+
+    const items = hasValidDraftItems
+      ? draftSource.items
+      : [
+          {
+            id: 'cf-recovered-item',
+            name: 'Paid Cashfree Order (Confirm Items with Customer)',
+            price: amount,
+            quantity: 1,
+            isRecoveryPlaceholder: true,
+          },
+        ];
+
+    const missingParts: string[] = [];
+    if (!hasValidDraftAddress) missingParts.push('shipping address/city/state/pincode');
+    if (!hasValidDraftItems) missingParts.push('product items & coupon breakdown');
+
+    const baseDoc: Record<string, any> = {
+      userId: resolvedUserId,
+      customer,
+      items,
+      subtotal: Number(draftSource?.subtotal ?? amount) || amount,
+      discount: Number(draftSource?.discount ?? 0) || 0,
+      ...(this.cleanOptionalString(draftSource?.couponCode)
+        ? { couponCode: this.cleanOptionalString(draftSource?.couponCode) }
+        : {}),
+      shippingFee: Number(draftSource?.shippingFee ?? 0) || 0,
+      total: amount,
+      paymentMethod: params.paymentMethod
+        ? `Prepaid (Cashfree - ${params.paymentMethod})`
+        : 'cashfree',
+      paymentStatus: 'PAID',
+      orderStatus: 'PENDING_CONFIRMATION',
+      cashfreeOrderId: cleanCfOrderId,
+      ...(cfPaymentId ? { cashfreePaymentId: cfPaymentId } : {}),
+      ...(params.cfOrderId ? { cfOrderId: String(params.cfOrderId) } : {}),
+      ...(params.bankReference
+        ? { cashfreeBankReference: String(params.bankReference) }
+        : {}),
+      carrier: 'Delhivery Express Priority',
+      freeGifts: Array.isArray(draftSource?.freeGifts) ? draftSource.freeGifts : [],
+      needsAddressConfirmation: missingDetails,
+      recoveredFromCashfree: params.source === 'recovery',
+      ...(missingDetails
+        ? {
+            recoveryNote: `Created from verified Cashfree payment (${cleanCfOrderId}) without checkout draft. Missing ${missingParts.join(' and ')}; please confirm with customer before dispatching.`,
+          }
+        : {}),
+    };
+
+    if (params.source === 'recovery' && params.paymentTime) {
+      const parsedTime = new Date(params.paymentTime);
+      if (!Number.isNaN(parsedTime.getTime())) {
+        baseDoc.createdAt = parsedTime;
+      }
+    }
+
+    let savedDoc: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const candidateOrderNumber = this.generateOrderNumber();
+      try {
+        savedDoc = await this.orderModel.findOneAndUpdate(
+          { cashfreeOrderId: cleanCfOrderId },
+          {
+            $setOnInsert: {
+              ...baseDoc,
+              orderNumber: candidateOrderNumber,
+            },
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true },
+        );
+        break;
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          const raceExisting = await this.orderModel.findOne({
+            cashfreeOrderId: cleanCfOrderId,
+          });
+          if (raceExisting) {
+            savedDoc = raceExisting;
+            break;
+          }
+          if (err?.keyPattern?.orderNumber && attempt < 2) {
+            continue;
+          }
+        }
+        throw new InternalServerErrorException(
+          `Failed to persist verified Cashfree order ${cleanCfOrderId}: ${err?.message}`,
+        );
+      }
+    }
+
+    if (!savedDoc) {
+      throw new InternalServerErrorException(
+        `Could not create or locate verified Cashfree order ${cleanCfOrderId}.`,
+      );
+    }
+
+    await this.pendingCheckoutModel
+      .updateOne(
+        { cashfreeOrderId: cleanCfOrderId },
+        {
+          $set: {
+            status: 'COMPLETED',
+            completedOrderId: savedDoc._id.toString(),
+            completedOrderNumber: savedDoc.orderNumber,
+            completedAt: new Date(),
+          },
+        },
+      )
+      .catch(() => undefined);
+
+    this.logger.log(
+      `Verified Cashfree order persisted in MongoDB Atlas: ${savedDoc.orderNumber} (CF Order: ${cleanCfOrderId}, source=${params.source || 'verify'})`,
+    );
+
+    return {
+      order: this.formatOrderDocument(savedDoc),
+      created: true,
     };
   }
 
@@ -203,6 +636,20 @@ export class PaymentsService {
       const reason =
         latestPayment?.payment_message ||
         `Payment not completed (status: ${orderData?.order_status || 'PENDING'})`;
+      await this.pendingCheckoutModel
+        .updateOne(
+          { cashfreeOrderId: cleanOrderId, status: { $ne: 'COMPLETED' } },
+          {
+            $set: {
+              status:
+                String(latestPayment?.payment_status || '').toUpperCase() === 'USER_DROPPED'
+                  ? 'USER_DROPPED'
+                  : 'FAILED',
+              failureReason: reason,
+            },
+          },
+        )
+        .catch(() => undefined);
       throw new BadRequestException(reason);
     }
 
@@ -213,23 +660,18 @@ export class PaymentsService {
         cleanOrderId,
     );
 
-    try {
-      await this.orderModel.findOneAndUpdate(
-        {
-          $or: [
-            { cashfreeOrderId: cleanOrderId },
-            { cashfreePaymentId: cfPaymentId },
-          ],
-        },
-        {
-          paymentStatus: 'PAID',
-          cashfreeOrderId: cleanOrderId,
-          cashfreePaymentId: cfPaymentId,
-        },
-      );
-    } catch (e: any) {
-      this.logger.warn(`Could not update order paymentStatus: ${e.message}`);
-    }
+    const { order: savedOrder } = await this.ensurePaidOrderSaved({
+      cashfreeOrderId: cleanOrderId,
+      cfOrderId: orderData?.cf_order_id ? String(orderData.cf_order_id) : undefined,
+      cfPaymentId,
+      paymentMethod: successPayment?.payment_group || 'cashfree',
+      orderAmount: Number(orderData?.order_amount ?? successPayment?.payment_amount ?? 0),
+      cashfreeCustomer: orderData?.customer_details,
+      draftOverride: dto.orderDraft,
+      paymentTime: successPayment?.payment_completion_time || successPayment?.payment_time,
+      source: 'verify',
+      bankReference: successPayment?.bank_reference,
+    });
 
     return {
       success: true,
@@ -243,6 +685,7 @@ export class PaymentsService {
       amount: orderData?.order_amount,
       currency: orderData?.order_currency || 'INR',
       verifiedAt: new Date().toISOString(),
+      order: savedOrder,
     };
   }
 
@@ -326,46 +769,306 @@ export class PaymentsService {
       throw new BadRequestException('Invalid webhook signature');
     }
 
-    const eventType = payload?.type || payload?.event;
-    this.logger.log(`Received Cashfree webhook event: ${eventType}`);
+    const eventType = String(payload?.type || payload?.event || '').trim().toUpperCase();
+    const orderInfo = payload?.data?.order || {};
+    const payment = payload?.data?.payment || {};
+    const customerDetails =
+      payload?.data?.customer_details || orderInfo?.customer_details || {};
+    const orderId = orderInfo?.order_id ? String(orderInfo.order_id).trim() : '';
+    const cfPaymentId = payment?.cf_payment_id ? String(payment.cf_payment_id).trim() : undefined;
+    const paymentStatus = String(payment?.payment_status || '').trim().toUpperCase();
+    const eventKey = `${eventType || 'EVENT'}:${orderId}:${cfPaymentId || ''}:${paymentStatus}`;
 
-    const orderId = payload?.data?.order?.order_id;
-    const payment = payload?.data?.payment;
-    const cfPaymentId = payment?.cf_payment_id ? String(payment.cf_payment_id) : undefined;
-    const paymentStatus = String(payment?.payment_status || '').toUpperCase();
+    this.logger.log(
+      `Verified Cashfree webhook: event=${eventType}, orderId=${orderId || 'N/A'}, paymentStatus=${paymentStatus || 'N/A'}`,
+    );
 
-    if (
-      eventType === 'PAYMENT_SUCCESS_WEBHOOK' ||
-      paymentStatus === 'SUCCESS'
-    ) {
-      if (orderId) {
-        await this.orderModel.findOneAndUpdate(
-          {
+    if (!orderId) {
+      return { received: true, ignored: true };
+    }
+
+    const isSuccessEvent =
+      (eventType === 'PAYMENT_SUCCESS_WEBHOOK' &&
+        (!paymentStatus || paymentStatus === 'SUCCESS')) ||
+      paymentStatus === 'SUCCESS';
+
+    const isFailureEvent =
+      eventType === 'PAYMENT_FAILED_WEBHOOK' ||
+      eventType === 'PAYMENT_USER_DROPPED_WEBHOOK' ||
+      paymentStatus === 'FAILED' ||
+      paymentStatus === 'USER_DROPPED' ||
+      paymentStatus === 'CANCELLED';
+
+    if (isSuccessEvent) {
+      const [alreadyRecorded, existingPaidOrder] = await Promise.all([
+        this.pendingCheckoutModel
+          .findOne({ cashfreeOrderId: orderId, processedWebhookKeys: eventKey })
+          .lean()
+          .catch(() => null),
+        this.orderModel
+          .findOne({
             $or: [
               { cashfreeOrderId: orderId },
               ...(cfPaymentId ? [{ cashfreePaymentId: cfPaymentId }] : []),
             ],
-          },
-          {
             paymentStatus: 'PAID',
-            cashfreeOrderId: orderId,
-            ...(cfPaymentId ? { cashfreePaymentId: cfPaymentId } : {}),
-          },
-        );
-        this.logger.log(`Order with Cashfree orderId ${orderId} marked as PAID via webhook`);
+          })
+          .lean()
+          .catch(() => null),
+      ]);
+
+      if (alreadyRecorded && existingPaidOrder) {
+        this.logger.log(`Ignoring duplicate Cashfree success webhook ${eventKey}`);
+        return {
+          received: true,
+          duplicate: true,
+          orderId,
+          orderNumber: existingPaidOrder.orderNumber,
+        };
       }
-    } else if (
-      eventType === 'PAYMENT_FAILED_WEBHOOK' ||
-      paymentStatus === 'FAILED'
-    ) {
-      if (orderId) {
-        await this.orderModel.findOneAndUpdate(
+
+      const liveOrder = await this.cashfreeRequest<any>(
+        `/orders/${encodeURIComponent(orderId)}`,
+        { method: 'GET' },
+      ).catch(() => null);
+
+      const { order, created } = await this.ensurePaidOrderSaved({
+        cashfreeOrderId: orderId,
+        cfOrderId:
+          liveOrder?.cf_order_id || orderInfo?.cf_order_id
+            ? String(liveOrder?.cf_order_id || orderInfo?.cf_order_id)
+            : undefined,
+        cfPaymentId,
+        paymentMethod: payment?.payment_group || 'cashfree',
+        orderAmount: Number(
+          liveOrder?.order_amount ?? orderInfo?.order_amount ?? payment?.payment_amount ?? 0,
+        ),
+        cashfreeCustomer: liveOrder?.customer_details || customerDetails,
+        paymentTime: payment?.payment_time || payload?.event_time,
+        source: 'webhook',
+        bankReference: payment?.bank_reference,
+      });
+
+      await this.pendingCheckoutModel
+        .updateOne(
           { cashfreeOrderId: orderId },
-          { paymentStatus: 'FAILED' },
-        );
+          {
+            $addToSet: { processedWebhookKeys: eventKey },
+            $set: { lastWebhookEvent: eventType || 'PAYMENT_SUCCESS_WEBHOOK' },
+          },
+        )
+        .catch(() => undefined);
+
+      this.logger.log(
+        `Webhook ensured PAID order in MongoDB: ${order?.orderNumber} (CF: ${orderId}, created=${created})`,
+      );
+      return {
+        received: true,
+        orderId,
+        orderNumber: order?.orderNumber,
+        created,
+      };
+    }
+
+    if (isFailureEvent) {
+      await this.pendingCheckoutModel
+        .updateOne(
+          { cashfreeOrderId: orderId, status: { $ne: 'COMPLETED' } },
+          {
+            $addToSet: { processedWebhookKeys: eventKey },
+            $set: {
+              status: paymentStatus === 'USER_DROPPED' ? 'USER_DROPPED' : 'FAILED',
+              lastWebhookEvent: eventType,
+              failureReason: payment?.payment_message || paymentStatus || eventType,
+            },
+          },
+        )
+        .catch(() => undefined);
+
+      // Only update an existing non-PAID order; never overwrite a PAID order and never create an order for failed/dropped payments.
+      await this.orderModel
+        .findOneAndUpdate(
+          { cashfreeOrderId: orderId, paymentStatus: { $ne: 'PAID' } },
+          { $set: { paymentStatus: 'FAILED' } },
+        )
+        .catch(() => undefined);
+
+      return { received: true, ignoredOrderCreation: true, status: paymentStatus || eventType };
+    }
+
+    await this.pendingCheckoutModel
+      .updateOne(
+        { cashfreeOrderId: orderId },
+        {
+          $addToSet: { processedWebhookKeys: eventKey },
+          $set: { lastWebhookEvent: eventType },
+        },
+      )
+      .catch(() => undefined);
+
+    return { received: true };
+  }
+
+  async recoverOrderByCashfreeId(
+    cashfreeOrderId: string,
+    overrideDraft?: any,
+  ): Promise<any> {
+    const cleanOrderId = String(cashfreeOrderId || '').trim();
+    if (!cleanOrderId) {
+      throw new BadRequestException('cashfreeOrderId is required.');
+    }
+
+    const [orderData, paymentsData] = await Promise.all([
+      this.cashfreeRequest<any>(`/orders/${encodeURIComponent(cleanOrderId)}`, {
+        method: 'GET',
+      }),
+      this.cashfreeRequest<any>(
+        `/orders/${encodeURIComponent(cleanOrderId)}/payments`,
+        { method: 'GET' },
+      ).catch(() => []),
+    ]);
+
+    const paymentsList = Array.isArray(paymentsData) ? paymentsData : [];
+    const successPayment = paymentsList.find(
+      (p: any) => String(p?.payment_status || '').toUpperCase() === 'SUCCESS',
+    );
+
+    const isPaid =
+      String(orderData?.order_status || '').toUpperCase() === 'PAID' ||
+      Boolean(successPayment);
+
+    if (!isPaid) {
+      return {
+        success: false,
+        recovered: false,
+        cashfreeOrderId: cleanOrderId,
+        cashfreeOrderStatus: orderData?.order_status || 'UNKNOWN',
+        reason: `Cashfree order ${cleanOrderId} is not PAID (current status: ${orderData?.order_status || 'UNKNOWN'}).`,
+      };
+    }
+
+    const cfPaymentId = String(
+      successPayment?.cf_payment_id || orderData?.cf_order_id || cleanOrderId,
+    );
+
+    const { order, created } = await this.ensurePaidOrderSaved({
+      cashfreeOrderId: cleanOrderId,
+      cfOrderId: orderData?.cf_order_id ? String(orderData.cf_order_id) : undefined,
+      cfPaymentId,
+      paymentMethod: successPayment?.payment_group || 'cashfree',
+      orderAmount: Number(orderData?.order_amount ?? successPayment?.payment_amount ?? 0),
+      cashfreeCustomer: orderData?.customer_details,
+      draftOverride: overrideDraft,
+      paymentTime:
+        successPayment?.payment_completion_time ||
+        successPayment?.payment_time ||
+        orderData?.created_at,
+      source: 'recovery',
+      bankReference: successPayment?.bank_reference,
+    });
+
+    return {
+      success: true,
+      recovered: created,
+      alreadyExisted: !created,
+      cashfreeOrderId: cleanOrderId,
+      order,
+    };
+  }
+
+  async reconcileSettledOrders(days = 14): Promise<any> {
+    const windowDays = Math.min(Math.max(Number(days) || 14, 1), 60);
+    const isoNoMs = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const end = new Date(Date.now() - 10000);
+    const start = new Date(Date.now() - windowDays * 86400000);
+
+    const candidateOrderIds = new Set<string>();
+
+    // 1) Check any uncompleted checkout drafts created in our window
+    const pendingDrafts = await this.pendingCheckoutModel
+      .find({
+        status: { $ne: 'COMPLETED' },
+        createdAt: { $gte: start },
+      })
+      .select({ cashfreeOrderId: 1 })
+      .lean()
+      .catch(() => []);
+
+    for (const draft of pendingDrafts) {
+      if (draft?.cashfreeOrderId) candidateOrderIds.add(String(draft.cashfreeOrderId));
+    }
+
+    // 2) Scan Cashfree PG Reconciliation API for all SUCCESS payments in the date window
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      try {
+        const recon = await this.cashfreeRequest<any>('/recon', {
+          method: 'POST',
+          body: JSON.stringify({
+            pagination: { limit: 100, cursor },
+            filters: {
+              start_date: isoNoMs(start),
+              end_date: isoNoMs(end),
+            },
+          }),
+        });
+        const rows = Array.isArray(recon?.data) ? recon.data : [];
+        for (const row of rows) {
+          if (
+            String(row?.event_type || '').toUpperCase() === 'PAYMENT' &&
+            String(row?.event_status || '').toUpperCase() === 'SUCCESS' &&
+            row?.order_id
+          ) {
+            candidateOrderIds.add(String(row.order_id).trim());
+          }
+        }
+        cursor = recon?.cursor ? String(recon.cursor) : null;
+        if (!cursor || rows.length === 0) break;
+      } catch (err: any) {
+        this.logger.warn(`Cashfree /recon notice during reconciliation: ${err?.message}`);
+        break;
       }
     }
 
-    return { received: true };
+    const ids = Array.from(candidateOrderIds);
+    const existingDocs = ids.length
+      ? await this.orderModel
+          .find({ cashfreeOrderId: { $in: ids }, paymentStatus: 'PAID' })
+          .select({ cashfreeOrderId: 1 })
+          .lean()
+      : [];
+    const existingSet = new Set(existingDocs.map((d: any) => String(d.cashfreeOrderId)));
+
+    const missingIds = ids.filter((id) => !existingSet.has(id));
+    const recovered: any[] = [];
+    const skipped: any[] = [];
+
+    for (const cfId of missingIds) {
+      try {
+        const res = await this.recoverOrderByCashfreeId(cfId);
+        if (res?.recovered || res?.alreadyExisted) {
+          recovered.push({
+            cashfreeOrderId: cfId,
+            orderNumber: res.order?.orderNumber,
+            total: res.order?.total,
+            needsAddressConfirmation: res.order?.needsAddressConfirmation,
+          });
+        } else {
+          skipped.push({ cashfreeOrderId: cfId, reason: res?.reason || 'Not PAID' });
+        }
+      } catch (err: any) {
+        skipped.push({ cashfreeOrderId: cfId, reason: err?.message });
+      }
+    }
+
+    return {
+      success: true,
+      windowDays,
+      scannedCount: ids.length,
+      alreadySyncedCount: existingSet.size,
+      recoveredCount: recovered.length,
+      recovered,
+      skipped,
+    };
   }
 }

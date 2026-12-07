@@ -4,10 +4,14 @@ import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 import { AuthModule } from '../auth/auth.module';
 import { Order, OrderSchema } from '../orders/order.schema';
+import { PendingCheckout, PendingCheckoutSchema } from './pending-checkout.schema';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Order.name, schema: OrderSchema }]),
+    MongooseModule.forFeature([
+      { name: Order.name, schema: OrderSchema },
+      { name: PendingCheckout.name, schema: PendingCheckoutSchema },
+    ]),
     AuthModule,
   ],
   controllers: [PaymentsController],
