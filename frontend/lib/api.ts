@@ -1534,7 +1534,11 @@ function getAdminAuthHeaders(contentType: boolean = true): Record<string, string
   return headers;
 }
 
-export async function fetchAllOrders(params?: { search?: string; status?: string }): Promise<any[]> {
+export async function fetchAllOrders(params?: {
+  search?: string;
+  status?: string;
+  includeHidden?: boolean;
+}): Promise<any[]> {
   try {
     let token = getAdminToken();
     if (!token) {
@@ -1547,6 +1551,9 @@ export async function fetchAllOrders(params?: { search?: string; status?: string
     }
     if (params?.status && params.status !== 'All' && params.status !== 'ALL') {
       query.set('status', params.status);
+    }
+    if (params?.includeHidden) {
+      query.set('includeHidden', 'true');
     }
 
     const qs = query.toString();
@@ -1615,6 +1622,49 @@ export async function updateOrderStatusApi(orderId: string, status: string): Pro
   } catch (err: any) {
     console.warn('Failed to update order status in MongoDB:', err);
     return { success: false, error: err.message || 'Network connection failed' };
+  }
+}
+
+export async function updateOrdersAdminVisibilityApi(
+  ids: string[],
+  hidden: boolean,
+): Promise<any> {
+  try {
+    let token = getAdminToken();
+    if (!token) {
+      token = await ensureAdminToken();
+    }
+    const url = `${resolveApiBaseUrl()}/orders/admin-visibility`;
+    let res = await fetch(url, {
+      method: 'PATCH',
+      headers: getAdminAuthHeaders(true),
+      body: JSON.stringify({ ids, hidden }),
+    });
+
+    if (res.status === 401) {
+      const refreshedToken = await ensureAdminToken();
+      if (refreshedToken) {
+        res = await fetch(url, {
+          method: 'PATCH',
+          headers: {
+            ...getAdminAuthHeaders(true),
+            Authorization: `Bearer ${refreshedToken}`,
+          },
+          body: JSON.stringify({ ids, hidden }),
+        });
+      }
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return { success: true, ...data };
+    return {
+      success: false,
+      status: res.status,
+      error: data?.message || `Update failed with status ${res.status}`,
+    };
+  } catch (err: any) {
+    console.warn('Failed to update order history visibility:', err);
+    return { success: false, error: err?.message || 'Network connection failed' };
   }
 }
 

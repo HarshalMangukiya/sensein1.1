@@ -1,4 +1,4 @@
-import { IsArray, IsEmail, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested, IsDefined } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested, IsDefined } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -154,4 +154,15 @@ export class CreateOrderDto {
   @optionalString()
   @IsString()
   paymentStatus?: string;
+}
+
+export class UpdateAdminVisibilityDto {
+  @ApiProperty({ type: [String], example: ['SEN-2026-12345'] })
+  @IsArray()
+  @IsString({ each: true })
+  ids: string[];
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  hidden: boolean;
 }

@@ -98,6 +98,12 @@ export class Order {
 
   @Prop({ default: false })
   recoveredFromCashfree?: boolean;
+
+  @Prop({ default: false, index: true })
+  hiddenFromAdmin?: boolean;
+
+  @Prop({ type: Date, default: null })
+  hiddenFromAdminAt?: Date | null;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);

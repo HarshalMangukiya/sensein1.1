@@ -1,7 +1,7 @@
 import { Controller, Post, Body, Get, Param, Patch, Query, UseGuards, Logger, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
-import { CreateOrderDto } from './orders.dto';
+import { CreateOrderDto, UpdateAdminVisibilityDto } from './orders.dto';
 import { AdminGuard } from '../auth/admin.guard';
 
 @ApiTags('Orders')
@@ -22,15 +22,28 @@ export class OrdersController {
   @ApiOperation({ summary: 'Get all orders from MongoDB with server-side search and filtering (Admin Console)' })
   @ApiQuery({ name: 'search', required: false, description: 'Search term for order ID, customer name, phone, city, or AWB' })
   @ApiQuery({ name: 'status', required: false, description: 'Status filter (ALL, PENDING_CONFIRMATION, CONFIRMED, SHIPPED, DELIVERED, CANCELLED)' })
+  @ApiQuery({ name: 'includeHidden', required: false, description: 'Include orders hidden from admin history view' })
   async findAll(
     @Query('search') search?: string,
     @Query('status') status?: string,
+    @Query('includeHidden') includeHidden?: string,
     @Req() req?: any,
   ) {
-    this.logger.log(`findAll orders called: search="${search || ''}", status="${status || ''}", origin="${req?.headers?.origin || ''}"`);
-    const res = await this.ordersService.findAll({ search, status });
+    this.logger.log(`findAll orders called: search="${search || ''}", status="${status || ''}", includeHidden="${includeHidden || 'false'}", origin="${req?.headers?.origin || ''}"`);
+    const res = await this.ordersService.findAll({
+      search,
+      status,
+      includeHidden: includeHidden === 'true',
+    });
     this.logger.log(`findAll returning ${res.length} orders from MongoDB`);
     return res;
+  }
+
+  @Patch('admin-visibility')
+  @UseGuards(AdminGuard)
+  @ApiOperation({ summary: 'Hide or restore order history in Admin Panel without deleting from database' })
+  async updateAdminVisibility(@Body() dto: UpdateAdminVisibilityDto) {
+    return this.ordersService.setAdminVisibility(dto.ids, dto.hidden);
   }
 
   @Get('user/:userIdOrEmail')

@@ -22,8 +22,10 @@ import {
   Users,
   ShieldCheck,
   Eye,
+  EyeOff,
   Filter,
   RefreshCw,
+  RotateCcw,
   Edit2,
   X,
   Sparkles,
@@ -67,6 +69,7 @@ import {
   fetchCouponsApi,
   recoverCashfreeOrderApi,
   reconcileCashfreeOrdersApi,
+  updateOrdersAdminVisibilityApi,
 } from '@/lib/api';
 import { PRODUCT_CATEGORIES, isComboCategory, matchesCategory } from '@/lib/categories';
 
@@ -183,6 +186,7 @@ const normalizeOrder = (ord: any) => {
     needsAddressConfirmation: Boolean(ord.needsAddressConfirmation),
     recoveryNote: ord.recoveryNote || '',
     recoveredFromCashfree: Boolean(ord.recoveredFromCashfree),
+    hiddenFromAdmin: Boolean(ord.hiddenFromAdmin),
   };
 };
 
@@ -220,6 +224,9 @@ export function AdminDashboard() {
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [awbGeneratingId, setAwbGeneratingId] = useState<string | null>(null);
   const [cashfreeSyncing, setCashfreeSyncing] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [deletingOrderHistory, setDeletingOrderHistory] = useState(false);
+  const [showHiddenOrders, setShowHiddenOrders] = useState(false);
   const inFlightAwbOrdersRef = useRef<Set<string>>(new Set());
   const [invoiceOrder, setInvoiceOrder] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -274,16 +281,61 @@ export function AdminDashboard() {
     return () => clearTimeout(handler);
   }, [orderSearch]);
 
+  const ADMIN_HIDDEN_ORDERS_KEY = 'sensein_admin_hidden_orders';
+
+  const getLocalHiddenOrderIds = (): Set<string> => {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = localStorage.getItem(ADMIN_HIDDEN_ORDERS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed.map((id) => String(id)) : []);
+    } catch {
+      return new Set();
+    }
+  };
+
+  const setLocalHiddenOrderIds = (idsSet: Set<string>) => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(ADMIN_HIDDEN_ORDERS_KEY, JSON.stringify(Array.from(idsSet)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
   // Server-side orders fetch
-  const fetchOrders = async (searchVal = debouncedSearch, filterVal = orderFilter) => {
+  const fetchOrders = async (
+    searchVal = debouncedSearch,
+    filterVal = orderFilter,
+    includeHidden = showHiddenOrders,
+  ) => {
     try {
       setOrdersLoading(true);
       const ordersData = await fetchAllOrders({
         search: searchVal,
         status: filterVal === 'All' ? undefined : filterVal,
+        includeHidden,
       });
       if (ordersData && Array.isArray(ordersData)) {
-        setOrders(ordersData.map(normalizeOrder));
+        const localHidden = getLocalHiddenOrderIds();
+        const normalized = ordersData
+          .map((ord) => {
+            const item = normalizeOrder(ord);
+            return {
+              ...item,
+              hiddenFromAdmin: Boolean(item.hiddenFromAdmin || localHidden.has(item.id)),
+            };
+          })
+          .filter((item) => includeHidden || !item.hiddenFromAdmin);
+        setOrders(normalized);
+        setSelectedOrderIds((prev) => {
+          const validIds = new Set(normalized.map((o) => o.id));
+          const next = new Set<string>();
+          prev.forEach((id) => {
+            if (validIds.has(id)) next.add(id);
+          });
+          return next;
+        });
       }
     } catch (err) {
       console.error('Failed to fetch orders from MongoDB Atlas:', err);
@@ -292,10 +344,80 @@ export function AdminDashboard() {
     }
   };
 
-  // Re-fetch when debounced search, filter, or activeTab changes
+  // Re-fetch when debounced search, filter, visibility toggle, or activeTab changes
   React.useEffect(() => {
-    fetchOrders(debouncedSearch, orderFilter);
-  }, [debouncedSearch, orderFilter, activeTab]);
+    fetchOrders(debouncedSearch, orderFilter, showHiddenOrders);
+  }, [debouncedSearch, orderFilter, showHiddenOrders, activeTab]);
+
+  const toggleOrderSelection = (orderId: string) => {
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) {
+        next.delete(orderId);
+      } else {
+        next.add(orderId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllOrders = () => {
+    if (orders.length === 0) return;
+    const allSelected = orders.every((o) => selectedOrderIds.has(o.id));
+    if (allSelected) {
+      setSelectedOrderIds(new Set());
+    } else {
+      setSelectedOrderIds(new Set(orders.map((o) => o.id)));
+    }
+  };
+
+  const handleBulkAdminVisibility = async (hidden: boolean) => {
+    const ids = Array.from(selectedOrderIds);
+    if (ids.length === 0) return;
+
+    if (hidden) {
+      const confirmed = window.confirm(
+        `Remove ${ids.length} selected order(s) from the Admin Panel order history?\n\nNote: Records will NOT be deleted from the MongoDB database — customer order history and payment records remain preserved.`,
+      );
+      if (!confirmed) return;
+    }
+
+    try {
+      setDeletingOrderHistory(true);
+      const res = await updateOrdersAdminVisibilityApi(ids, hidden);
+      const localHidden = getLocalHiddenOrderIds();
+      if (res?.success) {
+        ids.forEach((id) => localHidden.delete(id));
+      } else if (res?.status === 404 || !res?.success) {
+        // Fallback so UI history removal still works if backend route is not yet deployed
+        ids.forEach((id) => {
+          if (hidden) localHidden.add(id);
+          else localHidden.delete(id);
+        });
+      }
+      setLocalHiddenOrderIds(localHidden);
+
+      setSelectedOrderIds(new Set());
+      if (hidden && !showHiddenOrders) {
+        setOrders((prev) => prev.filter((o) => !ids.includes(o.id)));
+      }
+      await fetchOrders(debouncedSearch, orderFilter, showHiddenOrders);
+
+      setToast({
+        text: hidden
+          ? `Removed ${ids.length} order(s) from Admin history (database records kept intact).`
+          : `Restored ${ids.length} order(s) back to Admin order history.`,
+        type: 'success',
+      });
+    } catch (err: any) {
+      setToast({
+        text: err?.message || 'Failed to update Admin order history visibility.',
+        type: 'error',
+      });
+    } finally {
+      setDeletingOrderHistory(false);
+    }
+  };
 
   const handleReconcileCashfree = async () => {
     try {
@@ -1271,7 +1393,30 @@ export function AdminDashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => fetchOrders('', 'All')}
+                    onClick={() => setShowHiddenOrders((prev) => !prev)}
+                    disabled={ordersLoading}
+                    className={`px-3 py-2 border text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
+                      showHiddenOrders
+                        ? 'bg-plum text-white border-plum'
+                        : 'bg-white hover:bg-[#FAF7F5] border-border hover:border-plum text-charcoal'
+                    }`}
+                    title="Toggle visibility of orders removed from Admin history (stored safely in database)"
+                  >
+                    {showHiddenOrders ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Showing Hidden</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5 text-charcoal-muted" />
+                        <span>Show Hidden</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fetchOrders('', 'All', showHiddenOrders)}
                     disabled={ordersLoading}
                     className="px-3.5 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
@@ -1315,12 +1460,75 @@ export function AdminDashboard() {
                 </div>
               </div>
 
+              {/* Bulk Order History Action Bar */}
+              {selectedOrderIds.size > 0 && (
+                <div className="p-3.5 bg-plum/5 border border-plum/25 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-200">
+                  <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                    <span className="font-bold text-plum">
+                      {selectedOrderIds.size} order{selectedOrderIds.size === 1 ? '' : 's'} selected
+                    </span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-border text-charcoal-muted">
+                      Database records remain preserved
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrderIds(new Set())}
+                      className="text-charcoal-muted hover:text-charcoal underline text-[11px] cursor-pointer"
+                    >
+                      Clear selection
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {showHiddenOrders && (
+                      <button
+                        type="button"
+                        onClick={() => handleBulkAdminVisibility(false)}
+                        disabled={deletingOrderHistory}
+                        className="px-3 py-1.5 bg-white hover:bg-[#FAF7F5] border border-plum/30 text-plum text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-60"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restore Selected ({selectedOrderIds.size})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleBulkAdminVisibility(true)}
+                      disabled={deletingOrderHistory}
+                      className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+                      title="Delete selected order history from Admin Panel only (records stay in database)"
+                    >
+                      {deletingOrderHistory ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Updating...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete History ({selectedOrderIds.size})</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Orders Table */}
               <div className="bg-white border border-border rounded-xl overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-border bg-[#F8F5F2] text-charcoal-muted uppercase tracking-wider text-[10px]">
+                        <th className="p-4 w-10">
+                          <input
+                            type="checkbox"
+                            checked={orders.length > 0 && orders.every((o) => selectedOrderIds.has(o.id))}
+                            onChange={toggleSelectAllOrders}
+                            disabled={orders.length === 0}
+                            aria-label="Select all visible orders"
+                            className="w-4 h-4 rounded border-border accent-[#5A3859] cursor-pointer"
+                          />
+                        </th>
                         <th className="p-4">Order Details</th>
                         <th className="p-4">Patron & Destination</th>
                         <th className="p-4">Formulations</th>
@@ -1332,7 +1540,7 @@ export function AdminDashboard() {
                     <tbody className="divide-y divide-border">
                       {ordersLoading && orders.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-8 text-center text-charcoal-muted">
+                          <td colSpan={7} className="p-8 text-center text-charcoal-muted">
                             <div className="flex items-center justify-center gap-2">
                               <Loader2 className="w-4 h-4 animate-spin text-plum" />
                               <span>Synchronizing with MongoDB Atlas...</span>
@@ -1341,11 +1549,11 @@ export function AdminDashboard() {
                         </tr>
                       ) : orders.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-8 text-center text-charcoal-muted">
+                          <td colSpan={7} className="p-8 text-center text-charcoal-muted">
                             <p className="mb-3 text-xs">No orders found matching criteria.</p>
                             <button
                               type="button"
-                              onClick={() => fetchOrders('', 'All')}
+                              onClick={() => fetchOrders('', 'All', showHiddenOrders)}
                               className="px-4 py-2 bg-plum hover:bg-plum-hover text-white text-xs font-semibold rounded-md shadow-xs transition-all inline-flex items-center gap-2 cursor-pointer"
                             >
                               <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
@@ -1360,10 +1568,36 @@ export function AdminDashboard() {
                             ord.awbNumber !== 'BD-PENDING' &&
                             !String(ord.awbNumber).startsWith('PENDING');
                           const hasAwbError = Boolean(ord.shipment?.error && !hasAwb);
+                          const isSelected = selectedOrderIds.has(ord.id);
                           return (
-                          <tr key={ord.id} className="hover:bg-[#FAF7F5] transition-colors">
+                          <tr
+                            key={ord.id}
+                            className={`transition-colors ${
+                              isSelected
+                                ? 'bg-plum/5 hover:bg-plum/10'
+                                : ord.hiddenFromAdmin
+                                  ? 'bg-neutral-50/80 hover:bg-[#FAF7F5] opacity-85'
+                                  : 'hover:bg-[#FAF7F5]'
+                            }`}
+                          >
+                            <td className="p-4 w-10">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleOrderSelection(ord.id)}
+                                aria-label={`Select order ${ord.id}`}
+                                className="w-4 h-4 rounded border-border accent-[#5A3859] cursor-pointer"
+                              />
+                            </td>
                             <td className="p-4">
-                              <p className="font-mono font-bold text-plum">{ord.id}</p>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="font-mono font-bold text-plum">{ord.id}</p>
+                                {ord.hiddenFromAdmin && (
+                                  <span className="px-1.5 py-0.5 rounded bg-neutral-200 text-neutral-700 text-[9px] font-bold uppercase tracking-wider">
+                                    Hidden
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-[10px] text-charcoal-muted mt-0.5">{ord.date}</p>
                               {hasAwb ? (
                                 <button

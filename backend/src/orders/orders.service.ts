@@ -35,6 +35,7 @@ export interface OrderRecord {
   needsAddressConfirmation?: boolean;
   recoveryNote?: string;
   recoveredFromCashfree?: boolean;
+  hiddenFromAdmin?: boolean;
   createdAt: string;
   freeGifts: string[];
 }
@@ -366,9 +367,17 @@ export class OrdersService implements OnModuleInit {
     return localOrder;
   }
 
-  async findAll(filter?: { search?: string; status?: string }): Promise<any[]> {
+  async findAll(filter?: {
+    search?: string;
+    status?: string;
+    includeHidden?: boolean;
+  }): Promise<any[]> {
     try {
       const query: any = {};
+
+      if (!filter?.includeHidden) {
+        query.hiddenFromAdmin = { $ne: true };
+      }
 
       if (filter?.status && filter.status.toUpperCase() !== 'ALL') {
         const s = filter.status.trim().toUpperCase().replace(/\s+/g, '_');
@@ -407,6 +416,7 @@ export class OrdersService implements OnModuleInit {
           return {
             ...ord,
             id: ord._id?.toString() || ord.orderNumber,
+            hiddenFromAdmin: Boolean(ord.hiddenFromAdmin),
             ...(awb
               ? {
                   awbNumber: awb,
@@ -427,6 +437,9 @@ export class OrdersService implements OnModuleInit {
 
     // Fallback to in-memory store if DB is unreachable
     let result = Array.from(this.ordersStore.values());
+    if (!filter?.includeHidden) {
+      result = result.filter((o) => !o.hiddenFromAdmin);
+    }
     if (filter?.status && filter.status.toUpperCase() !== 'ALL') {
       const s = filter.status.trim().toUpperCase().replace(/\s+/g, '_');
       result = result.filter((o) => {
@@ -452,6 +465,50 @@ export class OrdersService implements OnModuleInit {
       );
     }
     return result;
+  }
+
+  async setAdminVisibility(ids: string[], hidden: boolean): Promise<any> {
+    const cleanIds = Array.from(
+      new Set((Array.isArray(ids) ? ids : []).map((id) => String(id || '').trim()).filter(Boolean)),
+    );
+    if (cleanIds.length === 0) {
+      throw new BadRequestException('Please select at least one order.');
+    }
+
+    const objectIds = cleanIds.filter((id) => /^[0-9a-fA-F]{24}$/.test(id));
+    const conditions: any[] = [{ orderNumber: { $in: cleanIds } }];
+    if (objectIds.length > 0) {
+      conditions.push({ _id: { $in: objectIds } });
+    }
+
+    const hideFlag = Boolean(hidden);
+    const result = await this.orderModel.updateMany(
+      { $or: conditions },
+      {
+        $set: {
+          hiddenFromAdmin: hideFlag,
+          hiddenFromAdminAt: hideFlag ? new Date() : null,
+        },
+      },
+    );
+
+    for (const [key, rec] of this.ordersStore.entries()) {
+      if (cleanIds.includes(key) || cleanIds.includes(rec.id) || cleanIds.includes(rec.orderNumber)) {
+        rec.hiddenFromAdmin = hideFlag;
+      }
+    }
+
+    this.logger.log(
+      `Admin visibility updated (${hideFlag ? 'hidden' : 'restored'}) for ${result.modifiedCount ?? cleanIds.length} order(s) without deleting from MongoDB.`,
+    );
+
+    return {
+      success: true,
+      hidden: hideFlag,
+      matchedCount: result.matchedCount ?? 0,
+      modifiedCount: result.modifiedCount ?? 0,
+      deletedFromDatabase: false,
+    };
   }
 
   async findByUser(userIdOrEmail: string): Promise<any[]> {
