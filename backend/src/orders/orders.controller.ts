@@ -1,14 +1,18 @@
-import { Controller, Post, Body, Get, Param, Patch, Query, UseGuards, Logger, Req } from '@nestjs/common';
+import { Controller, Post, Body, Get, Param, Patch, Query, UseGuards, Logger, Req, Optional } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto, UpdateAdminVisibilityDto } from './orders.dto';
 import { AdminGuard } from '../auth/admin.guard';
+import { PaymentsService } from '../payments/payments.service';
 
 @ApiTags('Orders')
 @Controller(['orders', 'api/orders'])
 export class OrdersController {
   private readonly logger = new Logger(OrdersController.name);
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    @Optional() private readonly paymentsService?: PaymentsService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'Place a new luxury order' })
@@ -29,6 +33,7 @@ export class OrdersController {
     @Query('includeHidden') includeHidden?: string,
     @Req() req?: any,
   ) {
+    await this.paymentsService?.runAutoReconcileIfDue({ timeoutMs: 3500 });
     this.logger.log(`findAll orders called: search="${search || ''}", status="${status || ''}", includeHidden="${includeHidden || 'false'}", origin="${req?.headers?.origin || ''}"`);
     const res = await this.ordersService.findAll({
       search,
@@ -49,6 +54,12 @@ export class OrdersController {
   @Get('user/:userIdOrEmail')
   @ApiOperation({ summary: 'Get all orders for a specific user ID or email from MongoDB' })
   async findByUser(@Param('userIdOrEmail') userIdOrEmail: string) {
+    if (this.paymentsService) {
+      await Promise.race([
+        this.paymentsService.syncPendingForUser(userIdOrEmail),
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]).catch(() => undefined);
+    }
     return this.ordersService.findByUser(userIdOrEmail);
   }
 

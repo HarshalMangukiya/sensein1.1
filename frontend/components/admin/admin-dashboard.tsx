@@ -67,8 +67,6 @@ import {
   requestDelhiveryPickupApi,
   trackDelhiveryAwbApi,
   fetchCouponsApi,
-  recoverCashfreeOrderApi,
-  reconcileCashfreeOrdersApi,
   updateOrdersAdminVisibilityApi,
 } from '@/lib/api';
 import { PRODUCT_CATEGORIES, isComboCategory, matchesCategory } from '@/lib/categories';
@@ -223,11 +221,17 @@ export function AdminDashboard() {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [awbGeneratingId, setAwbGeneratingId] = useState<string | null>(null);
-  const [cashfreeSyncing, setCashfreeSyncing] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [deletingOrderHistory, setDeletingOrderHistory] = useState(false);
   const [showHiddenOrders, setShowHiddenOrders] = useState(false);
+  const [lastAutoSyncAt, setLastAutoSyncAt] = useState<string | null>(null);
   const inFlightAwbOrdersRef = useRef<Set<string>>(new Set());
+  const orderSyncLockRef = useRef(false);
+  const orderQueryRef = useRef({
+    search: '',
+    filter: 'All',
+    showHidden: false,
+  });
   const [invoiceOrder, setInvoiceOrder] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
 
@@ -303,51 +307,77 @@ export function AdminDashboard() {
     }
   };
 
-  // Server-side orders fetch
-  const fetchOrders = async (
-    searchVal = debouncedSearch,
-    filterVal = orderFilter,
-    includeHidden = showHiddenOrders,
-  ) => {
-    try {
-      setOrdersLoading(true);
-      const ordersData = await fetchAllOrders({
-        search: searchVal,
-        status: filterVal === 'All' ? undefined : filterVal,
-        includeHidden,
-      });
-      if (ordersData && Array.isArray(ordersData)) {
-        const localHidden = getLocalHiddenOrderIds();
-        const normalized = ordersData
-          .map((ord) => {
-            const item = normalizeOrder(ord);
-            return {
-              ...item,
-              hiddenFromAdmin: Boolean(item.hiddenFromAdmin || localHidden.has(item.id)),
-            };
-          })
-          .filter((item) => includeHidden || !item.hiddenFromAdmin);
-        setOrders(normalized);
-        setSelectedOrderIds((prev) => {
-          const validIds = new Set(normalized.map((o) => o.id));
-          const next = new Set<string>();
-          prev.forEach((id) => {
-            if (validIds.has(id)) next.add(id);
-          });
-          return next;
+  const normalizeAndFilterOrders = React.useCallback((rawOrders: any[], includeHidden: boolean) => {
+    const localHidden = getLocalHiddenOrderIds();
+    return rawOrders
+      .map((ord) => {
+        const item = normalizeOrder(ord);
+        return {
+          ...item,
+          hiddenFromAdmin: Boolean(item.hiddenFromAdmin || localHidden.has(item.id)),
+        };
+      })
+      .filter((item) => includeHidden || !item.hiddenFromAdmin);
+  }, []);
+
+  // Server-side orders fetch (silent mode skips loading spinners during automatic background polls)
+  const fetchOrders = React.useCallback(
+    async (
+      searchVal = orderQueryRef.current.search,
+      filterVal = orderQueryRef.current.filter,
+      includeHidden = orderQueryRef.current.showHidden,
+      silent = false,
+    ) => {
+      if (silent && orderSyncLockRef.current) return;
+      orderSyncLockRef.current = true;
+      try {
+        if (!silent) setOrdersLoading(true);
+        const ordersData = await fetchAllOrders({
+          search: searchVal,
+          status: filterVal === 'All' ? undefined : filterVal,
+          includeHidden,
         });
+        if (ordersData && Array.isArray(ordersData)) {
+          const normalized = normalizeAndFilterOrders(ordersData, includeHidden);
+          setOrders(normalized);
+          setSelectedOrderIds((prev) => {
+            const validIds = new Set(normalized.map((o) => o.id));
+            const next = new Set<string>();
+            prev.forEach((id) => {
+              if (validIds.has(id)) next.add(id);
+            });
+            return next;
+          });
+          setLastAutoSyncAt(
+            new Date().toLocaleTimeString('en-IN', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+          );
+        }
+      } catch (err) {
+        console.error('Failed to fetch orders from MongoDB Atlas:', err);
+      } finally {
+        orderSyncLockRef.current = false;
+        if (!silent) setOrdersLoading(false);
       }
-    } catch (err) {
-      console.error('Failed to fetch orders from MongoDB Atlas:', err);
-    } finally {
-      setOrdersLoading(false);
-    }
-  };
+    },
+    [normalizeAndFilterOrders],
+  );
+
+  React.useEffect(() => {
+    orderQueryRef.current = {
+      search: debouncedSearch,
+      filter: orderFilter,
+      showHidden: showHiddenOrders,
+    };
+  }, [debouncedSearch, orderFilter, showHiddenOrders]);
 
   // Re-fetch when debounced search, filter, visibility toggle, or activeTab changes
   React.useEffect(() => {
-    fetchOrders(debouncedSearch, orderFilter, showHiddenOrders);
-  }, [debouncedSearch, orderFilter, showHiddenOrders, activeTab]);
+    fetchOrders(debouncedSearch, orderFilter, showHiddenOrders, false);
+  }, [debouncedSearch, orderFilter, showHiddenOrders, activeTab, fetchOrders]);
 
   const toggleOrderSelection = (orderId: string) => {
     setSelectedOrderIds((prev) => {
@@ -419,56 +449,6 @@ export function AdminDashboard() {
     }
   };
 
-  const handleReconcileCashfree = async () => {
-    try {
-      setCashfreeSyncing(true);
-      const res = await reconcileCashfreeOrdersApi(14);
-      if (res?.success) {
-        await fetchOrders();
-        if (res.recoveredCount > 0) {
-          setToast({
-            text: `Recovered ${res.recoveredCount} missing paid Cashfree order(s) into Admin Panel.`,
-            type: 'success',
-          });
-        } else {
-          setToast({
-            text: `Checked ${res.scannedCount || 0} settled Cashfree payment(s); all are already synced.`,
-            type: 'info',
-          });
-        }
-      } else {
-        setToast({ text: res?.error || 'Cashfree reconciliation failed.', type: 'error' });
-      }
-    } finally {
-      setCashfreeSyncing(false);
-    }
-  };
-
-  const handleRecoverByCfId = async () => {
-    const cfId = window.prompt('Enter Cashfree Order ID (e.g. SEN_1796553382169_29ysx):');
-    if (!cfId || !cfId.trim()) return;
-    try {
-      setCashfreeSyncing(true);
-      const res = await recoverCashfreeOrderApi(cfId.trim());
-      if (res?.success) {
-        await fetchOrders();
-        setToast({
-          text: res.alreadyExisted
-            ? `Order ${res.order?.orderNumber || cfId} is already synced in database.`
-            : `Recovered PAID order ${res.order?.orderNumber || cfId} into Admin Panel.`,
-          type: 'success',
-        });
-      } else {
-        setToast({
-          text: res?.reason || res?.error || 'Could not recover order from Cashfree.',
-          type: 'error',
-        });
-      }
-    } finally {
-      setCashfreeSyncing(false);
-    }
-  };
-
   // Sync live products directly from MongoDB Atlas
   const refreshProducts = React.useCallback(async (silent = false) => {
     try {
@@ -516,8 +496,9 @@ export function AdminDashboard() {
       setLoading(true);
       const [ordersRes, prodsRes, inqsRes, couponsRes] = await Promise.allSettled([
         fetchAllOrders({
-          search: debouncedSearch,
-          status: orderFilter === 'All' ? undefined : orderFilter,
+          search: orderQueryRef.current.search,
+          status: orderQueryRef.current.filter === 'All' ? undefined : orderQueryRef.current.filter,
+          includeHidden: orderQueryRef.current.showHidden,
         }),
         fetchProducts(),
         fetchWholesaleInquiries(),
@@ -525,7 +506,14 @@ export function AdminDashboard() {
       ]);
 
       if (ordersRes.status === 'fulfilled' && Array.isArray(ordersRes.value)) {
-        setOrders(ordersRes.value.map(normalizeOrder));
+        setOrders(normalizeAndFilterOrders(ordersRes.value, orderQueryRef.current.showHidden));
+        setLastAutoSyncAt(
+          new Date().toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        );
       }
       if (prodsRes.status === 'fulfilled' && prodsRes.value?.products) {
         const seenSlugs = new Set<string>();
@@ -585,8 +573,29 @@ export function AdminDashboard() {
     const handleFocus = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         refreshProducts(true);
+        const q = orderQueryRef.current;
+        fetchOrders(q.search, q.filter, q.showHidden, true);
       }
     };
+
+    const backgroundPollId =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+            const q = orderQueryRef.current;
+            fetchOrders(q.search, q.filter, q.showHidden, true);
+            fetchWholesaleInquiries()
+              .then((inqs) => {
+                if (Array.isArray(inqs)) setInquiries(inqs.map(normalizeInquiry));
+              })
+              .catch(() => undefined);
+            fetchCouponsApi()
+              .then((coupons) => {
+                if (Array.isArray(coupons)) setCouponsCount(coupons.length);
+              })
+              .catch(() => undefined);
+          }, 15000)
+        : null;
 
     let bc: BroadcastChannel | null = null;
     if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
@@ -599,13 +608,14 @@ export function AdminDashboard() {
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleFocus);
     return () => {
+      if (backgroundPollId) window.clearInterval(backgroundPollId);
       if (bc) bc.close();
       window.removeEventListener('sensein-products-updated', handleSync);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleFocus);
     };
-  }, [refreshProducts]);
+  }, [refreshProducts, fetchOrders]);
 
   // Status Updater persisting directly to MongoDB Atlas
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
@@ -1371,26 +1381,18 @@ export function AdminDashboard() {
                   <h2 className="text-2xl font-serif font-bold text-charcoal tracking-tight">Order Management</h2>
                   <p className="text-xs text-charcoal-muted mt-1">Review orders, update dispatch state, and view airway bills.</p>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={handleReconcileCashfree}
-                    disabled={cashfreeSyncing || ordersLoading}
-                    className="px-3.5 py-2 bg-[#FAF7F5] hover:bg-plum/10 border border-plum/30 text-plum text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
-                    title="Scan Cashfree settled payments from the last 14 days and recover any missing paid orders"
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span
+                    className="px-3 py-1.5 bg-emerald-50/70 border border-emerald-200/80 text-emerald-800 text-[11px] font-semibold rounded-lg inline-flex items-center gap-2"
+                    title={
+                      lastAutoSyncAt
+                        ? `Orders and Cashfree payments sync automatically every 15s and on tab focus (last synced: ${lastAutoSyncAt})`
+                        : 'Orders and Cashfree payments sync automatically in background'
+                    }
                   >
-                    <ShieldCheck className={`w-3.5 h-3.5 text-plum ${cashfreeSyncing ? 'animate-pulse' : ''}`} />
-                    <span>{cashfreeSyncing ? 'Reconciling...' : 'Sync Cashfree'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRecoverByCfId}
-                    disabled={cashfreeSyncing || ordersLoading}
-                    className="px-3 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-60"
-                    title="Verify and recover a specific Cashfree Order ID"
-                  >
-                    <span>Recover CF ID</span>
-                  </button>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Live Auto-Sync</span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => setShowHiddenOrders((prev) => !prev)}
@@ -1413,15 +1415,6 @@ export function AdminDashboard() {
                         <span>Show Hidden</span>
                       </>
                     )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fetchOrders('', 'All', showHiddenOrders)}
-                    disabled={ordersLoading}
-                    className="px-3.5 py-2 bg-white hover:bg-[#FAF7F5] border border-border hover:border-plum text-charcoal text-xs font-semibold rounded-lg flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 text-plum ${ordersLoading ? 'animate-spin' : ''}`} />
-                    <span>Sync Orders</span>
                   </button>
                 </div>
               </div>
@@ -1551,14 +1544,20 @@ export function AdminDashboard() {
                         <tr>
                           <td colSpan={7} className="p-8 text-center text-charcoal-muted">
                             <p className="mb-3 text-xs">No orders found matching criteria.</p>
-                            <button
-                              type="button"
-                              onClick={() => fetchOrders('', 'All', showHiddenOrders)}
-                              className="px-4 py-2 bg-plum hover:bg-plum-hover text-white text-xs font-semibold rounded-md shadow-xs transition-all inline-flex items-center gap-2 cursor-pointer"
-                            >
-                              <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
-                              <span>Sync Live Orders with MongoDB Atlas</span>
-                            </button>
+                            {(orderSearch.trim() !== '' || orderFilter !== 'All' || showHiddenOrders) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOrderSearch('');
+                                  setOrderFilter('All');
+                                  setShowHiddenOrders(false);
+                                }}
+                                className="px-4 py-2 bg-plum hover:bg-plum-hover text-white text-xs font-semibold rounded-md shadow-xs transition-all inline-flex items-center gap-2 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Reset Filters</span>
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ) : (

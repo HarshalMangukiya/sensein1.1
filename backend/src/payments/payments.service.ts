@@ -938,12 +938,28 @@ export class PaymentsService {
       Boolean(successPayment);
 
     if (!isPaid) {
+      const cfOrderStatus = String(orderData?.order_status || 'UNKNOWN').toUpperCase();
+      if (cfOrderStatus === 'EXPIRED' || cfOrderStatus === 'TERMINATED' || cfOrderStatus === 'CANCELLED') {
+        await this.pendingCheckoutModel
+          .updateOne(
+            { cashfreeOrderId: cleanOrderId, status: { $ne: 'COMPLETED' } },
+            { $set: { status: 'EXPIRED', lastAutoCheckedAt: new Date() } },
+          )
+          .catch(() => undefined);
+      } else {
+        await this.pendingCheckoutModel
+          .updateOne(
+            { cashfreeOrderId: cleanOrderId, status: { $ne: 'COMPLETED' } },
+            { $set: { lastAutoCheckedAt: new Date() } },
+          )
+          .catch(() => undefined);
+      }
       return {
         success: false,
         recovered: false,
         cashfreeOrderId: cleanOrderId,
-        cashfreeOrderStatus: orderData?.order_status || 'UNKNOWN',
-        reason: `Cashfree order ${cleanOrderId} is not PAID (current status: ${orderData?.order_status || 'UNKNOWN'}).`,
+        cashfreeOrderStatus: cfOrderStatus,
+        reason: `Cashfree order ${cleanOrderId} is not PAID (current status: ${cfOrderStatus}).`,
       };
     }
 
@@ -987,7 +1003,7 @@ export class PaymentsService {
     // 1) Check any uncompleted checkout drafts created in our window
     const pendingDrafts = await this.pendingCheckoutModel
       .find({
-        status: { $ne: 'COMPLETED' },
+        status: { $in: ['PENDING', 'USER_DROPPED', 'FAILED'] },
         createdAt: { $gte: start },
       })
       .select({ cashfreeOrderId: 1 })
@@ -1070,5 +1086,155 @@ export class PaymentsService {
       recovered,
       skipped,
     };
+  }
+
+  private async tryAcquireSyncLock(lockKey: string, ttlMs: number): Promise<boolean> {
+    const now = Date.now();
+    const nowDate = new Date(now);
+    const nextEligibleAt = new Date(now + ttlMs);
+    try {
+      const acquired = await this.pendingCheckoutModel.findOneAndUpdate(
+        {
+          cashfreeOrderId: lockKey,
+          $or: [
+            { nextEligibleAt: { $lte: nowDate } },
+            { nextEligibleAt: { $exists: false } },
+          ],
+        },
+        {
+          $set: {
+            status: 'SYSTEM_LOCK',
+            total: 0,
+            lastRunAt: nowDate,
+            nextEligibleAt,
+          },
+        },
+        { new: true },
+      );
+      if (acquired) return true;
+
+      const exists = await this.pendingCheckoutModel.exists({ cashfreeOrderId: lockKey });
+      if (!exists) {
+        await this.pendingCheckoutModel.create({
+          cashfreeOrderId: lockKey,
+          status: 'SYSTEM_LOCK',
+          total: 0,
+          lastRunAt: nowDate,
+          nextEligibleAt,
+        });
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  async syncPendingForUser(userIdOrEmail: string): Promise<void> {
+    const raw = String(userIdOrEmail || '').trim();
+    if (!raw) return;
+
+    const normalizedEmail = raw.toLowerCase();
+    const cutoffRecent = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const checkStaleBefore = new Date(Date.now() - 20 * 1000);
+
+    try {
+      const drafts = await this.pendingCheckoutModel
+        .find({
+          status: { $in: ['PENDING', 'USER_DROPPED', 'FAILED'] },
+          createdAt: { $gte: cutoffRecent },
+          $or: [
+            { userId: raw },
+            { 'customer.email': normalizedEmail },
+            { 'customer.email': raw },
+          ],
+          $and: [
+            {
+              $or: [
+                { lastAutoCheckedAt: { $exists: false } },
+                { lastAutoCheckedAt: { $lte: checkStaleBefore } },
+              ],
+            },
+          ],
+        })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select({ cashfreeOrderId: 1 })
+        .lean();
+
+      for (const draft of drafts) {
+        if (!draft?.cashfreeOrderId) continue;
+        await this.recoverOrderByCashfreeId(String(draft.cashfreeOrderId)).catch(() => undefined);
+      }
+    } catch (err: any) {
+      this.logger.warn(`User pending checkout sync notice: ${err?.message}`);
+    }
+  }
+
+  async runAutoReconcileIfDue(options?: { timeoutMs?: number }): Promise<void> {
+    const timeoutMs = options?.timeoutMs ?? 3500;
+    const execute = async () => {
+      const now = Date.now();
+      const pendingLock = await this.tryAcquireSyncLock('__SYSTEM_LOCK_PENDING_CHECK__', 30 * 1000);
+      if (pendingLock) {
+        const minAge = new Date(now - 15 * 1000);
+        const maxAge = new Date(now - 24 * 60 * 60 * 1000);
+        const staleBefore = new Date(now - 45 * 1000);
+
+        const openDrafts = await this.pendingCheckoutModel
+          .find({
+            status: { $in: ['PENDING', 'USER_DROPPED', 'FAILED'] },
+            createdAt: { $gte: maxAge, $lte: minAge },
+            $or: [
+              { lastAutoCheckedAt: { $exists: false } },
+              { lastAutoCheckedAt: { $lte: staleBefore } },
+            ],
+          })
+          .sort({ createdAt: -1 })
+          .limit(15)
+          .select({ cashfreeOrderId: 1 })
+          .lean()
+          .catch(() => []);
+
+        if (openDrafts.length > 0) {
+          const cfIds = openDrafts.map((d: any) => String(d.cashfreeOrderId)).filter(Boolean);
+          const existingPaid = await this.orderModel
+            .find({ cashfreeOrderId: { $in: cfIds }, paymentStatus: 'PAID' })
+            .select({ cashfreeOrderId: 1 })
+            .lean()
+            .catch(() => []);
+          const paidSet = new Set(existingPaid.map((d: any) => String(d.cashfreeOrderId)));
+
+          for (const cfId of cfIds) {
+            if (paidSet.has(cfId)) {
+              await this.pendingCheckoutModel
+                .updateOne({ cashfreeOrderId: cfId }, { $set: { status: 'COMPLETED' } })
+                .catch(() => undefined);
+              continue;
+            }
+            await this.recoverOrderByCashfreeId(cfId).catch(() => undefined);
+          }
+        }
+      }
+
+      const fullReconLock = await this.tryAcquireSyncLock('__SYSTEM_LOCK_FULL_RECON__', 3 * 60 * 1000);
+      if (fullReconLock) {
+        const res = await this.reconcileSettledOrders(7).catch(() => null);
+        if (res?.recoveredCount > 0) {
+          this.logger.log(
+            `Auto-reconcile recovered ${res.recoveredCount} Cashfree order(s) automatically in background.`,
+          );
+        }
+      }
+    };
+
+    try {
+      await Promise.race([
+        execute(),
+        new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+      ]);
+    } catch (err: any) {
+      this.logger.warn(`Auto-reconcile notice: ${err?.message}`);
+    }
   }
 }
