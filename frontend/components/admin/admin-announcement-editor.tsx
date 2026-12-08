@@ -332,10 +332,10 @@ export function AdminAnnouncementEditor({ setToast }: AdminAnnouncementEditorPro
             style={{ backgroundColor: bgColor }}
           >
             <div
-              className="flex w-max animate-ticker-right hover:[animation-play-state:paused]"
+              className="flex w-max animate-ticker hover:[animation-play-state:paused]"
               style={{ animationDuration: `${speedSeconds}s` }}
             >
-              {[1, 2, 3].map((rep) => (
+              {[1, 2, 3, 4].map((rep) => (
                 <div key={`preview-rep-${rep}`} className="flex items-center flex-shrink-0">
                   {items.map((item, idx) => (
                     <React.Fragment key={`prev-${rep}-${item.id || idx}`}>

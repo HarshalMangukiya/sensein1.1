@@ -92,12 +92,13 @@ export function AnnouncementBar() {
       style={{ backgroundColor: bgColor }}
     >
       <div
-        className="flex w-max animate-ticker-right hover:[animation-play-state:paused]"
+        className="flex w-max animate-ticker hover:[animation-play-state:paused]"
         style={{ animationDuration: duration }}
       >
         {renderChunk('rep1')}
         {renderChunk('rep2')}
         {renderChunk('rep3')}
+        {renderChunk('rep4')}
       </div>
     </div>
   );
