@@ -36,6 +36,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [stockNotice, setStockNotice] = useState<string | null>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
 
   // Accordion state: only one section open at a time
@@ -69,7 +70,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
   const [shippingResult, setShippingResult] = useState<any | null>(null);
   const [pincodeError, setPincodeError] = useState<string | null>(null);
 
-  const { addItem, openCart } = useCartStore();
+  const { items: cartItems, addItem, openCart, syncCartStock } = useCartStore();
   const { flyToCart } = useFlyToCart();
 
   useEffect(() => {
@@ -89,6 +90,9 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
       try {
         const data = await fetchProduct(rawParam);
         setProduct(data);
+        if (data) {
+          syncCartStock([data]);
+        }
       } catch (err) {
         console.error(err);
         setProduct(null);
@@ -167,17 +171,64 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
     );
   }
 
+  const rawProductStock =
+    typeof product.stock === 'number' && !isNaN(product.stock)
+      ? Math.max(0, Math.floor(product.stock))
+      : 50;
+
   const selectedVariant = product.variants && product.variants[selectedVariantIndex]
     ? product.variants[selectedVariantIndex]
-    : { size: product.netVolume, price: product.price, mrp: product.mrp };
+    : { size: product.netVolume, price: product.price, mrp: product.mrp, inStock: rawProductStock > 0 };
 
   const currentPrice = selectedVariant.price;
   const currentMrp = selectedVariant.mrp;
   const savings = currentMrp - currentPrice;
   const discountPercent = Math.round((savings / currentMrp) * 100);
 
+  const availableStock = rawProductStock;
+  const isOutOfStock = availableStock <= 0;
+  const totalInBagForProduct = cartItems
+    .filter((i) => i.id === product.id)
+    .reduce((sum, i) => sum + i.quantity, 0);
+  const remainingStock = Math.max(0, availableStock - totalInBagForProduct);
+  const maxSelectableQty = Math.max(1, remainingStock);
+  const clampedQuantity = Math.min(quantity, maxSelectableQty);
+
   const handleAddToBag = (e?: React.MouseEvent) => {
+    if (isOutOfStock || remainingStock <= 0) {
+      setStockNotice(
+        isOutOfStock
+          ? 'This product is currently Out of Stock.'
+          : `You already have all ${availableStock} available unit(s) in your bag.`,
+      );
+      return;
+    }
+
     const activeImage = product.images[selectedImageIndex] || product.images[0] || 'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg';
+    const result = addItem(
+      {
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        price: currentPrice,
+        mrp: currentMrp,
+        size: selectedVariant.size,
+        image: activeImage,
+        category: product.category,
+        stock: availableStock,
+        inStock: !isOutOfStock,
+      },
+      clampedQuantity
+    );
+
+    if (!result?.ok) {
+      setStockNotice(result?.reason || 'Cannot exceed available stock.');
+      return;
+    }
+
+    setStockNotice(result?.reason || null);
+    setQuantity(1);
+
     if (e) {
       flyToCart(e, activeImage);
     } else {
@@ -188,36 +239,39 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
         flyToCart({ x: window.innerWidth / 2, y: window.innerHeight / 2 }, activeImage);
       }
     }
-
-    addItem(
-      {
-        id: product.id,
-        name: product.name,
-        slug: product.slug,
-        price: currentPrice,
-        mrp: currentMrp,
-        size: selectedVariant.size,
-        image: activeImage,
-        category: product.category,
-      },
-      quantity
-    );
   };
 
   const handleBuyNow = () => {
-    addItem(
-      {
-        id: product.id,
-        name: product.name,
-        slug: product.slug,
-        price: currentPrice,
-        mrp: currentMrp,
-        size: selectedVariant.size,
-        image: product.images[0],
-        category: product.category,
-      },
-      quantity
-    );
+    if (isOutOfStock) {
+      setStockNotice('This product is currently Out of Stock.');
+      return;
+    }
+
+    if (remainingStock > 0) {
+      const result = addItem(
+        {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          price: currentPrice,
+          mrp: currentMrp,
+          size: selectedVariant.size,
+          image: product.images[0],
+          category: product.category,
+          stock: availableStock,
+          inStock: !isOutOfStock,
+        },
+        clampedQuantity
+      );
+      if (!result?.ok && totalInBagForProduct <= 0) {
+        setStockNotice(result?.reason || 'Cannot exceed available stock.');
+        return;
+      }
+    } else if (totalInBagForProduct <= 0) {
+      setStockNotice('Cannot exceed available stock.');
+      return;
+    }
+
     router.push('/checkout');
   };
 
@@ -311,9 +365,19 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
                 <span className="text-[11px] uppercase tracking-[0.2em] font-bold text-plum">
                   {product.category}{product.curatedCollection ? ` • ${product.curatedCollection}` : ''}
                 </span>
-                <span className="text-emerald text-xs font-medium bg-emerald-light/60 px-2.5 py-0.5 rounded-full">
-                  ● In Stock • Ready to Dispatch
-                </span>
+                {isOutOfStock ? (
+                  <span className="text-red-700 text-xs font-semibold bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
+                    ● Out of Stock
+                  </span>
+                ) : availableStock <= 5 ? (
+                  <span className="text-amber-800 text-xs font-semibold bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                    ● Only {availableStock} Left in Stock
+                  </span>
+                ) : (
+                  <span className="text-emerald text-xs font-medium bg-emerald-light/60 px-2.5 py-0.5 rounded-full">
+                    ● In Stock • Ready to Dispatch
+                  </span>
+                )}
               </div>
 
               <h1 className="font-sans text-3xl sm:text-4xl font-bold text-charcoal leading-tight mt-1 tracking-tight">
@@ -390,21 +454,57 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
 
             {/* Quantity Stepper & Dual CTAs */}
             <div className="space-y-3 pt-2">
+              {stockNotice && (
+                <div className="p-2.5 rounded-sm bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                  {stockNotice}
+                </div>
+              )}
+
+              {!isOutOfStock && availableStock <= 10 && (
+                <p className="text-xs text-charcoal-muted">
+                  <strong className="text-charcoal">{availableStock}</strong> unit{availableStock === 1 ? '' : 's'} available in stock
+                  {totalInBagForProduct > 0 ? ` (${totalInBagForProduct} already in your bag)` : ''}.
+                </p>
+              )}
+
               <div className="flex gap-4">
                 {/* Stepper */}
                 <div className="flex items-center border border-border rounded-sm bg-white px-3 py-2 space-x-3">
                   <button
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    className="w-7 h-7 flex items-center justify-center text-charcoal hover:text-plum font-bold"
+                    type="button"
+                    disabled={isOutOfStock || clampedQuantity <= 1}
+                    onClick={() => {
+                      setStockNotice(null);
+                      setQuantity(Math.max(1, clampedQuantity - 1));
+                    }}
+                    className="w-7 h-7 flex items-center justify-center text-charcoal hover:text-plum font-bold disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
                   <span className="text-sm font-bold text-charcoal w-6 text-center">
-                    {quantity}
+                    {isOutOfStock ? 0 : clampedQuantity}
                   </span>
                   <button
-                    onClick={() => setQuantity(quantity + 1)}
-                    className="w-7 h-7 flex items-center justify-center text-charcoal hover:text-plum font-bold"
+                    type="button"
+                    disabled={isOutOfStock || clampedQuantity >= remainingStock}
+                    onClick={() => {
+                      if (clampedQuantity >= remainingStock) {
+                        setStockNotice(
+                          `Maximum ${availableStock} unit${availableStock === 1 ? '' : 's'} available in stock.`,
+                        );
+                        return;
+                      }
+                      setStockNotice(null);
+                      setQuantity(Math.min(remainingStock, clampedQuantity + 1));
+                    }}
+                    title={
+                      isOutOfStock
+                        ? 'Out of Stock'
+                        : clampedQuantity >= remainingStock
+                        ? `Only ${availableStock} unit(s) in stock`
+                        : 'Increase quantity'
+                    }
+                    className="w-7 h-7 flex items-center justify-center text-charcoal hover:text-plum font-bold disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -412,21 +512,43 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
 
                 {/* Add to Bag Button */}
                 <button
+                  type="button"
                   onClick={(e) => handleAddToBag(e)}
-                  className="flex-1 py-3.5 px-6 bg-plum hover:bg-plum-dark text-white text-xs font-bold uppercase tracking-[0.16em] rounded-sm transition flex items-center justify-center gap-2 shadow"
+                  disabled={isOutOfStock || remainingStock <= 0}
+                  className={`flex-1 py-3.5 px-6 text-xs font-bold uppercase tracking-[0.16em] rounded-sm transition flex items-center justify-center gap-2 shadow ${
+                    isOutOfStock
+                      ? 'bg-neutral-200 text-neutral-600 cursor-not-allowed shadow-none'
+                      : remainingStock <= 0
+                      ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed shadow-none'
+                      : 'bg-plum hover:bg-plum-dark text-white cursor-pointer'
+                  }`}
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  Add to Bag
+                  {isOutOfStock
+                    ? 'Out of Stock'
+                    : remainingStock <= 0
+                    ? `Max in Bag (${totalInBagForProduct}/${availableStock})`
+                    : 'Add to Bag'}
                 </button>
               </div>
 
               {/* BUY NOW Button */}
               <button
+                type="button"
                 onClick={handleBuyNow}
-                className="w-full py-3.5 px-6 bg-charcoal hover:bg-black text-white text-xs font-bold uppercase tracking-[0.18em] rounded-sm transition flex items-center justify-center gap-2 shadow"
+                disabled={isOutOfStock}
+                className={`w-full py-3.5 px-6 text-xs font-bold uppercase tracking-[0.18em] rounded-sm transition flex items-center justify-center gap-2 shadow ${
+                  isOutOfStock
+                    ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed shadow-none'
+                    : 'bg-charcoal hover:bg-black text-white cursor-pointer'
+                }`}
               >
-                <Zap className="w-4 h-4 text-gold" />
-                Buy Now — Instant Checkout
+                <Zap className={`w-4 h-4 ${isOutOfStock ? 'text-neutral-400' : 'text-gold'}`} />
+                {isOutOfStock
+                  ? 'Currently Out of Stock'
+                  : remainingStock <= 0 && totalInBagForProduct > 0
+                  ? 'Proceed to Checkout with Bag'
+                  : 'Buy Now — Instant Checkout'}
               </button>
             </div>
 
@@ -992,10 +1114,20 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
 
             <div className="flex items-center gap-3 flex-shrink-0">
               <button
+                type="button"
+                disabled={isOutOfStock || remainingStock <= 0}
                 onClick={(e) => handleAddToBag(e)}
-                className="px-6 py-2.5 bg-plum hover:bg-plum-dark text-white text-xs font-bold uppercase tracking-widest rounded-sm transition shadow"
+                className={`px-6 py-2.5 text-xs font-bold uppercase tracking-widest rounded-sm transition shadow ${
+                  isOutOfStock || remainingStock <= 0
+                    ? 'bg-neutral-200 text-neutral-600 cursor-not-allowed shadow-none'
+                    : 'bg-plum hover:bg-plum-dark text-white cursor-pointer'
+                }`}
               >
-                Add to Bag
+                {isOutOfStock
+                  ? 'Out of Stock'
+                  : remainingStock <= 0
+                  ? 'Max in Bag'
+                  : 'Add to Bag'}
               </button>
             </div>
           </div>

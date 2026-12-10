@@ -226,19 +226,28 @@ export class ProductsService implements OnModuleInit {
     if (!doc) return null;
     const obj = doc.toObject ? doc.toObject() : doc;
     const mongoId = obj._id ? obj._id.toString() : undefined;
-    const stock = typeof obj.stock === 'number' && !isNaN(obj.stock) ? obj.stock : 50;
+    const rawStock =
+      typeof obj.stock === 'number' && !isNaN(obj.stock) ? Math.max(0, Math.floor(obj.stock)) : 50;
+    const effectiveInStock = rawStock > 0;
     const rawSlug = String(obj.slug || '').trim();
     const safeSlug =
       rawSlug && /^[a-z0-9-_]+$/i.test(rawSlug)
         ? rawSlug
         : this.toSlug(rawSlug || obj.name) || obj.id || mongoId;
+    const normalizedVariants = Array.isArray(obj.variants)
+      ? obj.variants.map((v: any) => ({
+          ...v,
+          inStock: effectiveInStock,
+        }))
+      : [];
     return {
       ...obj,
       _id: mongoId,
       id: mongoId || obj.id || safeSlug,
       slug: safeSlug,
-      stock,
-      inStock: obj.inStock !== false,
+      stock: rawStock,
+      inStock: effectiveInStock,
+      variants: normalizedVariants,
     };
   }
 
@@ -2743,15 +2752,23 @@ export class ProductsService implements OnModuleInit {
         : 50;
 
     const isComboCat = /^(combo'?s?\s*zone|combos?)$/i.test((cleanDto.category || '').trim());
+    const effectiveInStock = stockNum > 0;
+    const cleanVariants = Array.isArray(cleanDto.variants)
+      ? cleanDto.variants.map((v: any) => ({
+          ...v,
+          inStock: effectiveInStock,
+        }))
+      : cleanDto.variants;
     const payload = {
       curatedCollection: 'NEW ARRIVAL',
       productType: cleanDto.productType || (isComboCat ? 'combo' : 'single'),
-      inStock: cleanDto.inStock !== false,
       rating: cleanDto.rating !== undefined ? Number(cleanDto.rating) : 5.0,
       reviewCount: cleanDto.reviewCount !== undefined ? Number(cleanDto.reviewCount) : 1,
       badges: cleanDto.badges && cleanDto.badges.length > 0 ? cleanDto.badges : ['Official SENSEIN®', 'Salon Exclusive'],
       ...cleanDto,
+      ...(cleanVariants !== undefined ? { variants: cleanVariants } : {}),
       stock: stockNum,
+      inStock: effectiveInStock,
       slug,
       id,
     };
@@ -2784,7 +2801,16 @@ export class ProductsService implements OnModuleInit {
       }
     }
     if (cleanDto.stock !== undefined && cleanDto.stock !== '' && !isNaN(Number(cleanDto.stock))) {
-      cleanDto.stock = Math.max(0, Number(cleanDto.stock));
+      cleanDto.stock = Math.max(0, Math.floor(Number(cleanDto.stock)));
+      cleanDto.inStock = cleanDto.stock > 0;
+    } else {
+      delete cleanDto.inStock;
+    }
+    if (cleanDto.stock !== undefined && Array.isArray(cleanDto.variants)) {
+      cleanDto.variants = cleanDto.variants.map((v: any) => ({
+        ...v,
+        inStock: cleanDto.stock > 0,
+      }));
     }
 
     let updated: any = null;
@@ -2816,9 +2842,21 @@ export class ProductsService implements OnModuleInit {
       }
       const currentStock = typeof (existing as any).stock === 'number' ? (existing as any).stock : 50;
       const nextStock = Math.max(0, currentStock + Number(delta || 0));
+      const nextInStock = nextStock > 0;
+
+      const updateFields: Record<string, any> = {
+        stock: nextStock,
+        inStock: nextInStock,
+      };
+      if (Array.isArray((existing as any).variants) && (existing as any).variants.length > 0) {
+        updateFields.variants = (existing as any).variants.map((v: any) => ({
+          ...v,
+          inStock: nextInStock,
+        }));
+      }
 
       const updated = await this.productModel
-        .findOneAndUpdate({ _id: (existing as any)._id }, { $set: { stock: nextStock } }, { new: true })
+        .findOneAndUpdate({ _id: (existing as any)._id }, { $set: updateFields }, { new: true })
         .lean();
 
       return this.normalizeProduct(updated);

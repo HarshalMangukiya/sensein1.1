@@ -2407,11 +2407,15 @@ export async function createProductApi(productData: any): Promise<any> {
   const slug = baseSlug || `product-${Date.now()}`;
   const id = rest.id || `sensein-${slug}-${Date.now().toString().slice(-4)}`;
 
+  const normalizedStock =
+    rest.stock !== undefined && rest.stock !== '' && !isNaN(Number(rest.stock))
+      ? Math.max(0, Math.floor(Number(rest.stock)))
+      : 50;
+  const effectiveInStock = normalizedStock > 0;
+
   const payload = {
     rating: 5.0,
     reviewCount: 1,
-    inStock: true,
-    stock: rest.stock !== undefined ? Number(rest.stock) : 50,
     curatedCollection: rest.curatedCollection !== undefined ? rest.curatedCollection : 'NEW ARRIVAL',
     productType: rest.productType || (isComboCategory(rest.category) ? 'combo' : 'single'),
     comboItems: rest.comboItems || [],
@@ -2427,16 +2431,18 @@ export async function createProductApi(productData: any): Promise<any> {
           ],
     variants:
       rest.variants && rest.variants.length > 0
-        ? rest.variants
+        ? rest.variants.map((v: any) => ({ ...v, inStock: effectiveInStock }))
         : [
             {
               size: rest.netVolume || 'Standard Size',
               price: Number(rest.price) || 0,
               mrp: Number(rest.mrp) || Number(rest.price) || 0,
-              inStock: true,
+              inStock: effectiveInStock,
             },
           ],
     ...rest,
+    stock: normalizedStock,
+    inStock: effectiveInStock,
     id,
     slug,
   };
@@ -2476,7 +2482,18 @@ export async function deleteProductApi(productId: string): Promise<any> {
 }
 
 export async function updateProductApi(productId: string, productData: any): Promise<any> {
-  const { _id, id: _ignoreId, ...cleanData } = productData || {};
+  const { _id, id: _ignoreId, ...rawData } = productData || {};
+  const cleanData: any = { ...rawData };
+  if (cleanData.stock !== undefined && cleanData.stock !== '' && !isNaN(Number(cleanData.stock))) {
+    cleanData.stock = Math.max(0, Math.floor(Number(cleanData.stock)));
+    cleanData.inStock = cleanData.stock > 0;
+    if (Array.isArray(cleanData.variants)) {
+      cleanData.variants = cleanData.variants.map((v: any) => ({
+        ...v,
+        inStock: cleanData.inStock,
+      }));
+    }
+  }
   await ensureAdminToken();
 
   const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {

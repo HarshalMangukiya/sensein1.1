@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
   Logger,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -12,6 +13,12 @@ import { Order, OrderDocument } from './order.schema';
 import { CreateOrderDto, UpdateOrderDetailsDto } from './orders.dto';
 import { ShippingService } from '../shipping/shipping.service';
 import { MailService } from '../mail/mail.service';
+import { Product, ProductDocument } from '../products/product.schema';
+import {
+  validateOrderItemsStock,
+  deductInventoryForOrder,
+  restoreInventoryForCancelledOrder,
+} from '../products/stock.util';
 
 export interface OrderRecord {
   id: string;
@@ -49,6 +56,9 @@ export class OrdersService implements OnModuleInit {
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     private readonly shippingService: ShippingService,
     private readonly mailService: MailService,
+    @Optional()
+    @InjectModel(Product.name)
+    private readonly productModel?: Model<ProductDocument>,
   ) {}
 
   async onModuleInit() {
@@ -229,6 +239,8 @@ export class OrdersService implements OnModuleInit {
     const paymentStatusResolved =
       explicitPaymentStatus || ((dto.paymentMethod || '').toLowerCase() === 'cod' ? 'PENDING' : 'PAID');
 
+    await validateOrderItemsStock(this.productModel, dto.items);
+
     const baseOrderData: any = {
       userId: finalUserId,
       customer: {
@@ -283,6 +295,14 @@ export class OrdersService implements OnModuleInit {
     if (!createdOrder) {
       throw new InternalServerErrorException('Failed to allocate unique order number.');
     }
+
+    await deductInventoryForOrder(
+      this.productModel,
+      this.orderModel,
+      createdOrder._id,
+      createdOrder.items || [],
+      this.logger,
+    );
 
     const savedId = createdOrder._id.toString();
     this.logger.log(
@@ -673,6 +693,18 @@ export class OrdersService implements OnModuleInit {
       if (existingAwb && prevStatus !== 'DELIVERED') {
         const cancelRes = await this.shippingService.cancelShipment(existingAwb);
         actions.push(cancelRes.message);
+      }
+      if (prevStatus !== 'CANCELLED' && prevStatus !== 'DELIVERED') {
+        const restored = await restoreInventoryForCancelledOrder(
+          this.productModel,
+          this.orderModel,
+          existing._id,
+          existing.items || [],
+          this.logger,
+        );
+        if (restored) {
+          actions.push('Stock restored');
+        }
       }
       const emailed = await this.sendOrderStatusEmail(existing, 'CANCELLED');
       if (emailed) actions.push('Cancellation email sent');

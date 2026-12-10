@@ -16,6 +16,14 @@ export interface CartItem {
   size?: string;
   image?: string;
   category?: string;
+  maxStock?: number;
+  inStock?: boolean;
+}
+
+export interface CartActionResult {
+  ok: boolean;
+  reason?: string;
+  addedQuantity?: number;
 }
 
 export interface Milestone {
@@ -35,11 +43,13 @@ interface CartStore {
   couponCode: string;
   discountAmount: number;
   couponError: string | null;
+  stockError: string | null;
   activeUserEmail: string | null;
   milestonesConfig: CartMilestonesConfig;
 
   isCartBouncing: boolean;
   triggerCartBounce: () => void;
+  clearStockError: () => void;
 
   // Actions
   addItem: (
@@ -52,12 +62,16 @@ interface CartStore {
       size?: string;
       image?: string;
       category?: string;
+      stock?: number;
+      inStock?: boolean;
     },
     quantity?: number,
     openDrawer?: boolean
-  ) => void;
+  ) => CartActionResult;
   removeItem: (id: string, size?: string) => void;
-  updateQuantity: (id: string, delta: number, size?: string) => void;
+  updateQuantity: (id: string, delta: number, size?: string) => CartActionResult;
+  syncCartStock: (liveProducts: Array<any>) => void;
+  setItemExactQuantity: (id: string, quantity: number, size?: string) => void;
   clearCart: () => void;
   openCart: () => void;
   closeCart: () => void;
@@ -169,11 +183,14 @@ export const useCartStore = create<CartStore>((set, get) => ({
   couponCode: initialData.couponCode,
   discountAmount: initialData.discountAmount,
   couponError: null,
+  stockError: null,
   milestonesConfig: getCartMilestonesFromStorage(),
 
   setMilestonesConfig: (config: CartMilestonesConfig) => {
     set({ milestonesConfig: config });
   },
+
+  clearStockError: () => set({ stockError: null }),
 
   triggerCartBounce: () => {
     set({ isCartBouncing: true });
@@ -217,39 +234,100 @@ export const useCartStore = create<CartStore>((set, get) => ({
     }
   },
 
-  addItem: (product, quantity = 1, openDrawer = false) => {
+  addItem: (product, quantity = 1, openDrawer = false): CartActionResult => {
     const { items, activeUserEmail } = get();
+    const requestedQty = Math.max(1, Math.floor(Number(quantity) || 1));
+    const productSize = product.size || '250ml';
+
+    const existingWithStock = items.find(
+      (i) => i.id === product.id && typeof i.maxStock === 'number',
+    );
+    const rawStock =
+      typeof product.stock === 'number' && !isNaN(product.stock)
+        ? Math.max(0, Math.floor(product.stock))
+        : existingWithStock?.maxStock;
+
+    const effectiveMaxStock = rawStock;
+    const currentTotalForProduct = items
+      .filter((item) => item.id === product.id)
+      .reduce((sum, item) => sum + item.quantity, 0);
+
+    if (typeof effectiveMaxStock === 'number') {
+      if (effectiveMaxStock <= 0) {
+        const msg = `"${product.name}" is currently Out of Stock.`;
+        set({ stockError: msg });
+        return { ok: false, reason: msg };
+      }
+      const remaining = Math.max(0, effectiveMaxStock - currentTotalForProduct);
+      if (remaining <= 0) {
+        const msg = `Only ${effectiveMaxStock} unit${effectiveMaxStock === 1 ? '' : 's'} of "${product.name}" available in stock (already in your bag).`;
+        set({ stockError: msg });
+        return { ok: false, reason: msg };
+      }
+    }
+
+    const qtyToAdd =
+      typeof effectiveMaxStock === 'number'
+        ? Math.min(requestedQty, Math.max(0, effectiveMaxStock - currentTotalForProduct))
+        : requestedQty;
+
+    if (qtyToAdd <= 0) {
+      const msg = `"${product.name}" cannot exceed available stock.`;
+      set({ stockError: msg });
+      return { ok: false, reason: msg };
+    }
+
     const existingIndex = items.findIndex(
-      (item) => item.id === product.id && item.size === product.size
+      (item) => item.id === product.id && item.size === productSize,
     );
 
     let updatedItems: CartItem[];
     if (existingIndex > -1) {
       updatedItems = items.map((item, idx) =>
         idx === existingIndex
-          ? { ...item, quantity: item.quantity + quantity }
-          : item
+          ? {
+              ...item,
+              quantity: item.quantity + qtyToAdd,
+              ...(typeof effectiveMaxStock === 'number'
+                ? { maxStock: effectiveMaxStock, inStock: effectiveMaxStock > 0 }
+                : {}),
+            }
+          : item.id === product.id && typeof effectiveMaxStock === 'number'
+          ? { ...item, maxStock: effectiveMaxStock, inStock: effectiveMaxStock > 0 }
+          : item,
       );
     } else {
       updatedItems = [
-        ...items,
+        ...items.map((item) =>
+          item.id === product.id && typeof effectiveMaxStock === 'number'
+            ? { ...item, maxStock: effectiveMaxStock, inStock: effectiveMaxStock > 0 }
+            : item,
+        ),
         {
           id: product.id,
           name: product.name,
           slug: product.slug,
           price: product.price,
           mrp: product.mrp,
-          quantity,
-          size: product.size || '250ml',
+          quantity: qtyToAdd,
+          size: productSize,
           image:
             product.image ||
             'https://res.cloudinary.com/dqddawu42/image/upload/v1789820271/sensein/products/mask-1.jpg',
           category: product.category,
+          ...(typeof effectiveMaxStock === 'number'
+            ? { maxStock: effectiveMaxStock, inStock: effectiveMaxStock > 0 }
+            : {}),
         },
       ];
     }
 
-    set({ items: updatedItems, isOpen: openDrawer });
+    const cappedNotice =
+      typeof effectiveMaxStock === 'number' && qtyToAdd < requestedQty
+        ? `Added ${qtyToAdd} unit${qtyToAdd === 1 ? '' : 's'} (maximum ${effectiveMaxStock} available in stock).`
+        : null;
+
+    set({ items: updatedItems, isOpen: openDrawer, stockError: cappedNotice });
     persistCart(activeUserEmail, {
       items: updatedItems,
       couponCode: get().couponCode,
@@ -260,13 +338,19 @@ export const useCartStore = create<CartStore>((set, get) => ({
     if (get().couponCode) {
       get().applyCoupon(get().couponCode);
     }
+
+    return {
+      ok: true,
+      addedQuantity: qtyToAdd,
+      ...(cappedNotice ? { reason: cappedNotice } : {}),
+    };
   },
 
   removeItem: (id: string, size?: string) => {
     const updatedItems = get().items.filter(
-      (item) => !(item.id === id && (!size || item.size === size))
+      (item) => !(item.id === id && (!size || item.size === size)),
     );
-    set({ items: updatedItems });
+    set({ items: updatedItems, stockError: null });
     persistCart(get().activeUserEmail, {
       items: updatedItems,
       couponCode: get().couponCode,
@@ -277,19 +361,54 @@ export const useCartStore = create<CartStore>((set, get) => ({
     }
   },
 
-  updateQuantity: (id: string, delta: number, size?: string) => {
+  updateQuantity: (id: string, delta: number, size?: string): CartActionResult => {
     const { items, activeUserEmail } = get();
+    const targetItem = items.find(
+      (item) => item.id === id && (!size || item.size === size),
+    );
+    if (!targetItem) {
+      return { ok: false, reason: 'Item not found in bag.' };
+    }
+
+    const siblingMax = items.find(
+      (i) => i.id === id && typeof i.maxStock === 'number',
+    )?.maxStock;
+    const effectiveMaxStock =
+      typeof targetItem.maxStock === 'number'
+        ? targetItem.maxStock
+        : siblingMax;
+
+    const currentTotalForProduct = items
+      .filter((item) => item.id === id)
+      .reduce((sum, item) => sum + item.quantity, 0);
+
+    let appliedDelta = delta;
+    if (delta > 0 && typeof effectiveMaxStock === 'number') {
+      if (effectiveMaxStock <= 0) {
+        const msg = `"${targetItem.name}" is currently Out of Stock.`;
+        set({ stockError: msg });
+        return { ok: false, reason: msg };
+      }
+      const remaining = Math.max(0, effectiveMaxStock - currentTotalForProduct);
+      if (remaining <= 0) {
+        const msg = `Maximum ${effectiveMaxStock} unit${effectiveMaxStock === 1 ? '' : 's'} of "${targetItem.name}" available in stock.`;
+        set({ stockError: msg });
+        return { ok: false, reason: msg };
+      }
+      appliedDelta = Math.min(delta, remaining);
+    }
+
     const updatedItems = items
       .map((item) => {
         if (item.id === id && (!size || item.size === size)) {
-          const newQuantity = item.quantity + delta;
+          const newQuantity = item.quantity + appliedDelta;
           return newQuantity > 0 ? { ...item, quantity: newQuantity } : null;
         }
         return item;
       })
       .filter(Boolean) as CartItem[];
 
-    set({ items: updatedItems });
+    set({ items: updatedItems, stockError: null });
     persistCart(activeUserEmail, {
       items: updatedItems,
       couponCode: get().couponCode,
@@ -297,6 +416,85 @@ export const useCartStore = create<CartStore>((set, get) => ({
     });
     if (get().couponCode) {
       get().applyCoupon(get().couponCode);
+    }
+
+    return { ok: true, addedQuantity: appliedDelta };
+  },
+
+  setItemExactQuantity: (id: string, quantity: number, size?: string) => {
+    const { items, activeUserEmail } = get();
+    const clampedTarget = Math.max(0, Math.floor(Number(quantity) || 0));
+    const updatedItems = items
+      .map((item) => {
+        if (item.id === id && (!size || item.size === size)) {
+          return clampedTarget > 0 ? { ...item, quantity: clampedTarget } : null;
+        }
+        return item;
+      })
+      .filter(Boolean) as CartItem[];
+
+    set({ items: updatedItems, stockError: null });
+    persistCart(activeUserEmail, {
+      items: updatedItems,
+      couponCode: get().couponCode,
+      discountAmount: get().discountAmount,
+    });
+    if (get().couponCode) {
+      get().applyCoupon(get().couponCode);
+    }
+  },
+
+  syncCartStock: (liveProducts: Array<any>) => {
+    if (!Array.isArray(liveProducts) || liveProducts.length === 0) return;
+    const { items, activeUserEmail } = get();
+    if (items.length === 0) return;
+
+    const findMatch = (item: CartItem) =>
+      liveProducts.find((p) => {
+        if (!p) return false;
+        const pId = String(p.id || p._id || '').trim();
+        const pSlug = String(p.slug || '').trim().toLowerCase();
+        const itemSlug = String(item.slug || '').trim().toLowerCase();
+        const pName = String(p.name || '').trim().toLowerCase();
+        const itemName = String(item.name || '').trim().toLowerCase();
+        return (
+          (pId && pId === item.id) ||
+          (pSlug && itemSlug && pSlug === itemSlug) ||
+          (pName && itemName && pName === itemName)
+        );
+      });
+
+    let changed = false;
+    const updatedItems = items.map((item) => {
+      const matched = findMatch(item);
+      if (!matched) return item;
+
+      const rawStock =
+        typeof matched.stock === 'number' && !isNaN(matched.stock)
+          ? Math.max(0, Math.floor(matched.stock))
+          : 50;
+
+      const effectiveMaxStock = rawStock;
+      const effectiveInStock = effectiveMaxStock > 0;
+
+      if (item.maxStock !== effectiveMaxStock || item.inStock !== effectiveInStock) {
+        changed = true;
+        return {
+          ...item,
+          maxStock: effectiveMaxStock,
+          inStock: effectiveInStock,
+        };
+      }
+      return item;
+    });
+
+    if (changed) {
+      set({ items: updatedItems });
+      persistCart(activeUserEmail, {
+        items: updatedItems,
+        couponCode: get().couponCode,
+        discountAmount: get().discountAmount,
+      });
     }
   },
 

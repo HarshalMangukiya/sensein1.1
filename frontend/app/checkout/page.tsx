@@ -23,7 +23,13 @@ import {
 } from 'lucide-react';
 import { useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
-import { checkPincodeServiceability, createCashfreeOrder, verifyCashfreePayment, placeOrder } from '@/lib/api';
+import {
+  checkPincodeServiceability,
+  createCashfreeOrder,
+  verifyCashfreePayment,
+  placeOrder,
+  fetchProducts,
+} from '@/lib/api';
 
 declare global {
   interface Window {
@@ -71,7 +77,18 @@ export default function CheckoutPage() {
     removeCoupon,
     couponError,
     clearCart,
+    syncCartStock,
+    removeItem,
+    setItemExactQuantity,
   } = useCartStore();
+
+  useEffect(() => {
+    fetchProducts()
+      .then(({ products }) => {
+        if (Array.isArray(products)) syncCartStock(products);
+      })
+      .catch(() => undefined);
+  }, [syncCartStock]);
 
   const [formData, setFormData] = useState({
     name: user?.name || '',
@@ -280,6 +297,30 @@ export default function CheckoutPage() {
 
     // Cashfree Online Payment Flow
     try {
+      // 0. Live-verify stock before initializing Cashfree payment
+      const latestCatalog = await fetchProducts().catch(() => null);
+      if (latestCatalog?.products) {
+        syncCartStock(latestCatalog.products);
+        const currentBag = useCartStore.getState().items;
+        const demandedById = currentBag.reduce<Record<string, number>>((acc, item) => {
+          acc[item.id] = (acc[item.id] || 0) + item.quantity;
+          return acc;
+        }, {});
+        for (const item of currentBag) {
+          const liveMax = item.maxStock;
+          const totalReq = demandedById[item.id] || item.quantity;
+          if (typeof liveMax === 'number' && (liveMax <= 0 || totalReq > liveMax)) {
+            setCheckoutError(
+              liveMax <= 0
+                ? `"${item.name}" is currently Out of Stock. Please remove it from your bag before paying.`
+                : `Only ${liveMax} unit(s) of "${item.name}" available in stock (currently ${totalReq} in your bag). Please adjust your quantity.`,
+            );
+            setLoading(false);
+            return;
+          }
+        }
+      }
+
       // 1. Ensure Cashfree JS SDK v3 is loaded
       const scriptReady = await loadCashfreeScript();
       if (!scriptReady || typeof window === 'undefined' || typeof window.Cashfree !== 'function') {
@@ -848,24 +889,49 @@ export default function CheckoutPage() {
 
               {/* Items preview */}
               <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
-                {items.map((item) => (
+                {items.map((item) => {
+                  const totalForProd = items
+                    .filter((i) => i.id === item.id)
+                    .reduce((s, i) => s + i.quantity, 0);
+                  const maxAllowed = item.maxStock;
+                  const itemOos = typeof maxAllowed === 'number' && maxAllowed <= 0;
+                  const itemOver = typeof maxAllowed === 'number' && maxAllowed > 0 && totalForProd > maxAllowed;
+
+                  return (
                   <div key={`${item.id}-${item.size}`} className="flex items-center gap-3 text-xs">
                     <img
                       src={item.image}
                       alt={item.name}
-                      className="w-12 h-12 object-contain bg-alabaster rounded p-1 border border-border"
+                      className={`w-12 h-12 object-contain bg-alabaster rounded p-1 border border-border ${itemOos ? 'opacity-50 grayscale' : ''}`}
                     />
                     <div className="flex-1 min-w-0">
                       <h5 className="font-sans font-semibold text-charcoal truncate tracking-tight">{item.name}</h5>
                       <span className="text-charcoal-muted text-[11px]">
                         Qty: {item.quantity} • {item.size}
                       </span>
+                      {(itemOos || itemOver) && (
+                        <div className="flex items-center gap-2 mt-0.5 text-[10px] font-semibold text-red-600">
+                          <span>{itemOos ? 'Out of Stock' : `Only ${maxAllowed} available`}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              itemOos
+                                ? removeItem(item.id, item.size)
+                                : setItemExactQuantity(item.id, maxAllowed!, item.size)
+                            }
+                            className="underline uppercase cursor-pointer"
+                          >
+                            {itemOos ? 'Remove' : `Adjust to ${maxAllowed}`}
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <span className="font-bold text-charcoal">
                       ₹{(item.price * item.quantity).toLocaleString('en-IN')}
                     </span>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Free Gifts Banner */}
@@ -982,11 +1048,32 @@ export default function CheckoutPage() {
               )}
 
               {/* Submit CTA */}
+              {items.some((item) => {
+                const maxAllowed = item.maxStock;
+                const totalForProd = items
+                  .filter((i) => i.id === item.id)
+                  .reduce((s, i) => s + i.quantity, 0);
+                return typeof maxAllowed === 'number' && (maxAllowed <= 0 || totalForProd > maxAllowed);
+              }) && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-sm text-xs text-red-700 font-medium">
+                  One or more items in your bag are Out of Stock or exceed available units. Please adjust or remove them to continue.
+                </div>
+              )}
+
               <button
                 type="submit"
                 onClick={handlePayButtonClick}
-                disabled={loading}
-                className="w-full py-4 bg-plum hover:bg-plum-dark text-white text-xs font-bold uppercase tracking-[0.18em] rounded-sm transition shadow flex items-center justify-center gap-2 disabled:opacity-60"
+                disabled={
+                  loading ||
+                  items.some((item) => {
+                    const maxAllowed = item.maxStock;
+                    const totalForProd = items
+                      .filter((i) => i.id === item.id)
+                      .reduce((s, i) => s + i.quantity, 0);
+                    return typeof maxAllowed === 'number' && (maxAllowed <= 0 || totalForProd > maxAllowed);
+                  })
+                }
+                className="w-full py-4 bg-plum hover:bg-plum-dark text-white text-xs font-bold uppercase tracking-[0.18em] rounded-sm transition shadow flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading
                   ? 'Processing Order...'

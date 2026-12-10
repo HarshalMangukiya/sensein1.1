@@ -104,6 +104,12 @@ export class Order {
 
   @Prop({ type: Date, default: null })
   hiddenFromAdminAt?: Date | null;
+
+  @Prop({ default: false })
+  stockDeducted?: boolean;
+
+  @Prop({ default: false })
+  stockRestored?: boolean;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);

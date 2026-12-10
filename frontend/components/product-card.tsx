@@ -24,6 +24,14 @@ export interface ProductCardProps {
     reviewCount: number;
     images: string[];
     badges?: string[];
+    stock?: number;
+    inStock?: boolean;
+    variants?: Array<{
+      size: string;
+      price: number;
+      mrp: number;
+      inStock: boolean;
+    }>;
   };
   layout?: 'grid' | 'list';
 }
@@ -31,39 +39,70 @@ export interface ProductCardProps {
 export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
-  const { items, addItem, updateQuantity, openCart } = useCartStore();
+  const [limitNotice, setLimitNotice] = useState(false);
+  const { items, addItem, updateQuantity } = useCartStore();
   const { flyToCart } = useFlyToCart();
 
+  const rawStock =
+    typeof product.stock === 'number' && !isNaN(product.stock)
+      ? Math.max(0, Math.floor(product.stock))
+      : 50;
+  const availableStock = rawStock;
+  const isOutOfStock = availableStock <= 0;
+
+  const productSize = product.netVolume || 'Standard Size';
   const cartItem = items.find((item) => item.id === product.id);
   const quantityInCart = cartItem ? cartItem.quantity : 0;
+  const totalProductQtyInCart = items
+    .filter((item) => item.id === product.id)
+    .reduce((sum, item) => sum + item.quantity, 0);
+  const remainingToAdd = Math.max(0, availableStock - totalProductQtyInCart);
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isOutOfStock || remainingToAdd <= 0) {
+      setLimitNotice(true);
+      setTimeout(() => setLimitNotice(false), 2000);
+      return;
+    }
     const productImage = product.images[0] || 'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg';
-    flyToCart(e, productImage);
-    addItem({
+    const result = addItem({
       id: product.id,
       name: product.name,
       slug: product.slug,
       price: product.price,
       mrp: product.mrp,
-      size: product.netVolume || '100g',
+      size: cartItem?.size || productSize,
       image: productImage,
       category: product.category,
+      stock: availableStock,
+      inStock: !isOutOfStock,
     });
+    if (result?.ok) {
+      flyToCart(e, productImage);
+    } else {
+      setLimitNotice(true);
+      setTimeout(() => setLimitNotice(false), 2000);
+    }
   };
 
   const handleIncrement = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    updateQuantity(product.id, 1, product.netVolume || '250ml');
+    if (remainingToAdd <= 0) {
+      setLimitNotice(true);
+      setTimeout(() => setLimitNotice(false), 2000);
+      return;
+    }
+    updateQuantity(product.id, 1, cartItem?.size || productSize);
   };
 
   const handleDecrement = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    updateQuantity(product.id, -1, product.netVolume || '250ml');
+    setLimitNotice(false);
+    updateQuantity(product.id, -1, cartItem?.size || productSize);
   };
 
   const discountPercent =
@@ -83,19 +122,27 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
             <img
               src={product.images[0]}
               alt={product.name}
-              className="object-contain w-full h-full p-2 group-hover:scale-105 transition-transform duration-500"
+              className={`object-contain w-full h-full p-2 group-hover:scale-105 transition-transform duration-500 ${
+                isOutOfStock ? 'opacity-65 grayscale-[30%]' : ''
+              }`}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-charcoal-muted">SENSEIN</div>
           )}
-          {/* Top Left Discount Badge */}
-          {discountPercent > 0 && (
+          {/* Top Left Stock / Discount Badge */}
+          {isOutOfStock ? (
+            <div className="absolute top-2 left-2 z-10 pointer-events-none">
+              <span className="bg-red-600 text-white text-[9px] font-bold px-2 py-0.5 tracking-wider uppercase rounded-[2px] shadow-xs whitespace-nowrap block">
+                Out of Stock
+              </span>
+            </div>
+          ) : discountPercent > 0 ? (
             <div className="absolute top-2 left-2 z-10 pointer-events-none">
               <span className="bg-plum text-white text-[9px] font-bold px-1.5 py-0.5 tracking-wider uppercase rounded-[2px] shadow-xs whitespace-nowrap block">
                 -{discountPercent}% OFF
               </span>
             </div>
-          )}
+          ) : null}
           {/* Top Right Tag Badge */}
           {tagBadge && (
             <div className="absolute top-2 right-2 z-10 pointer-events-none">
@@ -159,21 +206,47 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
               )}
             </div>
 
-            {quantityInCart > 0 ? (
-              <div className="flex items-center border border-plum rounded bg-plum/5 px-2 py-1 space-x-3">
-                <button
-                  onClick={handleDecrement}
-                  className="w-6 h-6 rounded flex items-center justify-center text-plum hover:bg-plum hover:text-white transition"
-                >
-                  <Minus className="w-3 h-3" />
-                </button>
-                <span className="text-xs font-bold text-plum">{quantityInCart}</span>
-                <button
-                  onClick={handleIncrement}
-                  className="w-6 h-6 rounded flex items-center justify-center text-plum hover:bg-plum hover:text-white transition"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
+            {isOutOfStock ? (
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                className="px-4 py-2 bg-neutral-200 text-neutral-600 text-xs font-semibold uppercase tracking-wider rounded-sm cursor-not-allowed"
+              >
+                Out of Stock
+              </button>
+            ) : quantityInCart > 0 ? (
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex items-center border border-plum rounded bg-plum/5 px-2 py-1 space-x-3">
+                  <button
+                    onClick={handleDecrement}
+                    className="w-6 h-6 rounded flex items-center justify-center text-plum hover:bg-plum hover:text-white transition"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span className="text-xs font-bold text-plum">{quantityInCart}</span>
+                  <button
+                    onClick={handleIncrement}
+                    disabled={remainingToAdd <= 0}
+                    title={remainingToAdd <= 0 ? `Only ${availableStock} in stock` : 'Add one more'}
+                    className={`w-6 h-6 rounded flex items-center justify-center transition ${
+                      remainingToAdd <= 0
+                        ? 'text-charcoal-muted/40 cursor-not-allowed'
+                        : 'text-plum hover:bg-plum hover:text-white'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+                {(limitNotice || remainingToAdd <= 0) && (
+                  <span className="text-[10px] font-semibold text-amber-700">
+                    Max {availableStock} in stock
+                  </span>
+                )}
               </div>
             ) : (
               <button
@@ -205,20 +278,34 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
         <img
           src={isHovered && product.images[1] ? product.images[1] : product.images[0]}
           alt={product.name}
-          className="object-contain w-full h-full transform group-hover:scale-105 transition-transform duration-500 ease-out"
+          className={`object-contain w-full h-full transform group-hover:scale-105 transition-transform duration-500 ease-out ${
+            isOutOfStock ? 'opacity-65 grayscale-[30%]' : ''
+          }`}
         />
 
-        {/* Top Left Discount Badge */}
-        {discountPercent > 0 && (
+        {/* Top Left Stock / Discount Badge */}
+        {isOutOfStock ? (
+          <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 pointer-events-none">
+            <span className="bg-red-600 text-white text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-[2px] shadow-xs whitespace-nowrap block">
+              Out of Stock
+            </span>
+          </div>
+        ) : discountPercent > 0 ? (
           <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 pointer-events-none">
             <span className="bg-plum text-white text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-1.5 sm:px-2 py-0.5 rounded-[2px] shadow-xs whitespace-nowrap block">
               -{discountPercent}% OFF
             </span>
           </div>
-        )}
+        ) : null}
 
         {/* Top Right Tag Badge */}
-        {tagBadge && (
+        {isOutOfStock ? null : availableStock <= 5 ? (
+          <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 pointer-events-none">
+            <span className="bg-amber-100 text-amber-800 border border-amber-300 text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full shadow-xs whitespace-nowrap block">
+              Only {availableStock} left
+            </span>
+          </div>
+        ) : tagBadge ? (
           <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 pointer-events-none">
             <span
               className={`text-[8px] sm:text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full shadow-xs whitespace-nowrap block ${tagBadge.badgeClassName}`}
@@ -226,7 +313,7 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
               {tagBadge.label}
             </span>
           </div>
-        )}
+        ) : null}
 
         {/* Net Volume Tag overlay bottom right */}
         {product.netVolume && (
@@ -304,25 +391,51 @@ export function ProductCard({ product, layout = 'grid' }: ProductCardProps) {
           </div>
 
           {/* Interactive Stepper or Button */}
-          {quantityInCart > 0 ? (
-            <div className="w-full flex items-center justify-between bg-plum text-white rounded-sm py-1.5 px-2.5 shadow-sm">
-              <button
-                onClick={handleDecrement}
-                className="w-6 h-6 flex items-center justify-center text-white/90 hover:text-white hover:bg-white/20 rounded transition active:scale-90 font-bold"
-                aria-label="Decrease quantity"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-xs font-bold text-white tracking-wider">
-                {quantityInCart}
-              </span>
-              <button
-                onClick={handleIncrement}
-                className="w-6 h-6 flex items-center justify-center text-white/90 hover:text-white hover:bg-white/20 rounded transition active:scale-90 font-bold"
-                aria-label="Increase quantity"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
+          {isOutOfStock ? (
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              className="w-full py-2 px-3 bg-neutral-200 text-neutral-600 text-[10px] sm:text-xs font-semibold uppercase tracking-[0.12em] rounded-sm flex items-center justify-center gap-1.5 cursor-not-allowed"
+            >
+              Out of Stock
+            </button>
+          ) : quantityInCart > 0 ? (
+            <div className="space-y-1">
+              <div className="w-full flex items-center justify-between bg-plum text-white rounded-sm py-1.5 px-2.5 shadow-sm">
+                <button
+                  onClick={handleDecrement}
+                  className="w-6 h-6 flex items-center justify-center text-white/90 hover:text-white hover:bg-white/20 rounded transition active:scale-90 font-bold"
+                  aria-label="Decrease quantity"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-xs font-bold text-white tracking-wider">
+                  {quantityInCart}
+                </span>
+                <button
+                  onClick={handleIncrement}
+                  disabled={remainingToAdd <= 0}
+                  title={remainingToAdd <= 0 ? `Only ${availableStock} in stock` : 'Increase quantity'}
+                  className={`w-6 h-6 flex items-center justify-center rounded transition font-bold ${
+                    remainingToAdd <= 0
+                      ? 'text-white/35 cursor-not-allowed'
+                      : 'text-white/90 hover:text-white hover:bg-white/20 active:scale-90'
+                  }`}
+                  aria-label="Increase quantity"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {(limitNotice || remainingToAdd <= 0) && (
+                <p className="text-[10px] text-center font-semibold text-amber-700">
+                  Max {availableStock} available in stock
+                </p>
+              )}
             </div>
           ) : (
             <button

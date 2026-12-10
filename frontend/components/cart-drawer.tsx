@@ -14,9 +14,10 @@ import {
   ShieldCheck,
   Check,
   Tag,
+  AlertTriangle,
 } from 'lucide-react';
 import { useCartStore } from '@/store/cart-store';
-import { fetchCartMilestones } from '@/lib/api';
+import { fetchCartMilestones, fetchProducts } from '@/lib/api';
 
 export function CartDrawer() {
   const {
@@ -25,6 +26,8 @@ export function CartDrawer() {
     closeCart,
     updateQuantity,
     removeItem,
+    setItemExactQuantity,
+    syncCartStock,
     getSubtotal,
     getTotalDiscount,
     getShippingFee,
@@ -36,6 +39,8 @@ export function CartDrawer() {
     applyCouponAsync,
     removeCoupon,
     couponError,
+    stockError,
+    clearStockError,
   } = useCartStore();
 
   const [inputCoupon, setInputCoupon] = useState('');
@@ -54,11 +59,33 @@ export function CartDrawer() {
     };
   }, [setMilestonesConfig]);
 
+  // Sync live product stock whenever CartDrawer opens
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchProducts()
+      .then(({ products }) => {
+        if (Array.isArray(products)) syncCartStock(products);
+      })
+      .catch(() => undefined);
+  }, [isOpen, syncCartStock]);
+
   const subtotal = getSubtotal();
   const discount = getTotalDiscount();
   const shipping = getShippingFee();
   const finalTotal = getFinalTotal();
   const { milestones, nextMilestone, amountNeededForNext, progressPercentage } = getMilestones();
+
+  const productTotals = items.reduce<Record<string, number>>((acc, item) => {
+    acc[item.id] = (acc[item.id] || 0) + item.quantity;
+    return acc;
+  }, {});
+
+  const stockIssues = items.filter((item) => {
+    const maxAllowed = item.maxStock;
+    if (typeof maxAllowed !== 'number') return false;
+    return maxAllowed <= 0 || (productTotals[item.id] || 0) > maxAllowed;
+  });
+  const hasStockIssue = stockIssues.length > 0;
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,17 +201,26 @@ export function CartDrawer() {
               </Link>
             </div>
           ) : (
-            items.map((item) => (
+            items.map((item) => {
+              const maxAllowed = item.maxStock;
+              const totalProductQty = productTotals[item.id] || item.quantity;
+              const isItemOutOfStock = typeof maxAllowed === 'number' && maxAllowed <= 0;
+              const exceedsStock = typeof maxAllowed === 'number' && maxAllowed > 0 && totalProductQty > maxAllowed;
+              const atMaxLimit = typeof maxAllowed === 'number' && totalProductQty >= maxAllowed;
+
+              return (
               <div
                 key={`${item.id}-${item.size}`}
-                className="bg-white p-3.5 rounded-sm border border-border flex gap-3.5 items-center relative group"
+                className={`bg-white p-3.5 rounded-sm border flex gap-3.5 items-center relative group ${
+                  isItemOutOfStock || exceedsStock ? 'border-red-300 bg-red-50/30' : 'border-border'
+                }`}
               >
                 {/* Product Thumbnail */}
                 <div className="w-16 h-16 bg-[#FAF7F5] flex-shrink-0 rounded flex items-center justify-center p-1 border border-border/50">
                   <img
                     src={item.image || 'https://res.cloudinary.com/dqddawu42/image/upload/v1789820271/sensein/products/mask-1.jpg'}
                     alt={item.name}
-                    className="w-full h-full object-contain"
+                    className={`w-full h-full object-contain ${isItemOutOfStock ? 'opacity-60 grayscale' : ''}`}
                   />
                 </div>
 
@@ -203,9 +239,36 @@ export function CartDrawer() {
                     </button>
                   </div>
 
-                  <div className="text-[11px] text-charcoal-muted mt-0.5">
-                    Variant: <span className="font-medium text-charcoal">{item.size || '250ml'}</span>
+                  <div className="text-[11px] text-charcoal-muted mt-0.5 flex items-center gap-2 flex-wrap">
+                    <span>
+                      Variant: <span className="font-medium text-charcoal">{item.size || '250ml'}</span>
+                    </span>
+                    {typeof maxAllowed === 'number' && maxAllowed > 0 && maxAllowed <= 10 && (
+                      <span className="text-[10px] font-semibold text-amber-700">
+                        • Only {maxAllowed} in stock
+                      </span>
+                    )}
                   </div>
+
+                  {(isItemOutOfStock || exceedsStock) && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-red-700 font-semibold">
+                      <span className="flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        {isItemOutOfStock ? 'Out of Stock' : `Only ${maxAllowed} available`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isItemOutOfStock
+                            ? removeItem(item.id, item.size)
+                            : setItemExactQuantity(item.id, maxAllowed!, item.size)
+                        }
+                        className="underline text-[10px] font-bold uppercase tracking-wider hover:text-red-900 cursor-pointer"
+                      >
+                        {isItemOutOfStock ? 'Remove' : `Set to ${maxAllowed}`}
+                      </button>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between mt-2.5">
                     {/* Stepper */}
@@ -221,7 +284,13 @@ export function CartDrawer() {
                       </span>
                       <button
                         onClick={() => updateQuantity(item.id, 1, item.size)}
-                        className="w-5 h-5 flex items-center justify-center text-charcoal hover:text-plum font-bold"
+                        disabled={atMaxLimit}
+                        title={atMaxLimit ? `Max ${maxAllowed} in stock` : 'Add one more'}
+                        className={`w-5 h-5 flex items-center justify-center font-bold ${
+                          atMaxLimit
+                            ? 'text-charcoal-muted/40 cursor-not-allowed'
+                            : 'text-charcoal hover:text-plum'
+                        }`}
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -234,7 +303,8 @@ export function CartDrawer() {
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
 
           {/* Unlocked Free Gifts Display */}
@@ -324,15 +394,39 @@ export function CartDrawer() {
               </div>
             </div>
 
+            {stockError && (
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-800 flex items-center justify-between gap-2">
+                <span>{stockError}</span>
+                <button
+                  type="button"
+                  onClick={clearStockError}
+                  className="text-[10px] underline font-semibold shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* Direct Checkout CTA */}
-            <Link
-              href="/checkout"
-              onClick={closeCart}
-              className="w-full py-3.5 bg-plum hover:bg-plum-dark text-white text-xs font-bold uppercase tracking-[0.16em] rounded transition flex items-center justify-center gap-2 shadow-sm hover:shadow"
-            >
-              Proceed to Checkout
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            {hasStockIssue ? (
+              <button
+                type="button"
+                disabled
+                className="w-full py-3.5 bg-neutral-200 text-neutral-600 text-xs font-bold uppercase tracking-[0.12em] rounded flex items-center justify-center gap-2 cursor-not-allowed"
+              >
+                <AlertTriangle className="w-4 h-4 text-red-600" />
+                <span>Fix Out-of-Stock Items to Checkout</span>
+              </button>
+            ) : (
+              <Link
+                href="/checkout"
+                onClick={closeCart}
+                className="w-full py-3.5 bg-plum hover:bg-plum-dark text-white text-xs font-bold uppercase tracking-[0.16em] rounded transition flex items-center justify-center gap-2 shadow-sm hover:shadow"
+              >
+                Proceed to Checkout
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            )}
 
             {/* Trust Assurances */}
             <div className="flex items-center justify-center gap-4 text-[10px] text-charcoal-muted pt-1">

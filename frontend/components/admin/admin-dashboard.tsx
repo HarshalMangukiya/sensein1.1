@@ -951,7 +951,12 @@ export function AdminDashboard() {
         setProducts((prev) =>
           prev.map((p) =>
             p.id === productId || (p as any)._id === productId
-              ? { ...p, stock: updated.stock }
+              ? {
+                  ...p,
+                  stock: updated.stock,
+                  inStock: updated.inStock,
+                  ...(updated.variants ? { variants: updated.variants } : {}),
+                }
               : p
           )
         );
@@ -2279,17 +2284,24 @@ export function AdminDashboard() {
                           <td className="p-4 font-bold text-charcoal">₹{p.price}</td>
 
                           <td className="p-4">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 ${(p.stock || 0) <= 5
-                                ? 'bg-red-50 text-red-700'
-                                : (p.stock || 0) <= 15
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : 'bg-emerald-light text-emerald-accent'
-                                }`}
-                            >
-                              {(p.stock || 0) <= 5 && <AlertTriangle className="w-3 h-3 text-red-600" />}
-                              {p.stock} units
-                            </span>
+                            {(p.stock ?? 0) <= 0 ? (
+                              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-red-100 text-red-700 border border-red-200">
+                                <AlertTriangle className="w-3 h-3 text-red-600" />
+                                Out of Stock ({p.stock ?? 0})
+                              </span>
+                            ) : (
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 ${(p.stock || 0) <= 5
+                                  ? 'bg-red-50 text-red-700'
+                                  : (p.stock || 0) <= 15
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-emerald-light text-emerald-accent'
+                                  }`}
+                              >
+                                {(p.stock || 0) <= 5 && <AlertTriangle className="w-3 h-3 text-red-600" />}
+                                {p.stock} units
+                              </span>
+                            )}
                           </td>
 
                           <td className="p-4 text-right">

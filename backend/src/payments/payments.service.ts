@@ -3,6 +3,7 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -18,6 +19,11 @@ import {
   PendingCheckout,
   PendingCheckoutDocument,
 } from './pending-checkout.schema';
+import { Product, ProductDocument } from '../products/product.schema';
+import {
+  validateOrderItemsStock,
+  deductInventoryForOrder,
+} from '../products/stock.util';
 
 @Injectable()
 export class PaymentsService {
@@ -28,6 +34,9 @@ export class PaymentsService {
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     @InjectModel(PendingCheckout.name)
     private readonly pendingCheckoutModel: Model<PendingCheckoutDocument>,
+    @Optional()
+    @InjectModel(Product.name)
+    private readonly productModel?: Model<ProductDocument>,
   ) {
     const { appId, secretKey, env } = this.getCashfreeConfig();
     if (appId && secretKey) {
@@ -141,6 +150,8 @@ export class PaymentsService {
         'Your bag items must be attached before initiating payment.',
       );
     }
+
+    await validateOrderItemsStock(this.productModel, draft.items);
 
     const phoneDigits = String(
       dto.customerPhone || draftCustomer.phone || notes.phone || '',
@@ -661,6 +672,14 @@ export class PaymentsService {
         `Could not create or locate verified Cashfree order ${cleanCfOrderId}.`,
       );
     }
+
+    await deductInventoryForOrder(
+      this.productModel,
+      this.orderModel,
+      savedDoc._id,
+      savedDoc.items || [],
+      this.logger,
+    );
 
     await this.pendingCheckoutModel
       .updateOne(

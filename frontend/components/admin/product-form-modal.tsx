@@ -799,6 +799,7 @@ export function ProductFormModal({
       setProductType(isCombo ? 'combo' : 'single');
       setFormData({
         ...initialProduct,
+        inStock: (typeof initialProduct.stock === 'number' ? initialProduct.stock : 50) > 0,
         category: resolvedCategory,
         curatedCollection: normalizeProductTag(initialProduct.curatedCollection),
         productType: isCombo ? 'combo' : 'single',
@@ -1188,7 +1189,11 @@ export function ProductFormModal({
   // Numeric Input Handlers (Strips leading zeros and clears on focus)
   const handleNumericChange = (field: 'price' | 'mrp' | 'stock', raw: string) => {
     if (raw === '') {
-      setFormData((prev: any) => ({ ...prev, [field]: '' }));
+      setFormData((prev: any) => ({
+        ...prev,
+        [field]: '',
+        ...(field === 'stock' ? { inStock: false } : {}),
+      }));
       return;
     }
     const clean = raw.replace(/^0+(?=\d)/, '');
@@ -1196,6 +1201,7 @@ export function ProductFormModal({
     setFormData((prev: any) => ({
       ...prev,
       [field]: isNaN(num) ? '' : (clean === '' ? '' : num),
+      ...(field === 'stock' && !isNaN(num) ? { inStock: num > 0 } : {}),
     }));
   };
 
@@ -1232,6 +1238,9 @@ export function ProductFormModal({
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
 
+      const normalizedStock = Math.max(0, Number(formData.stock) || 0);
+      const effectiveInStock = normalizedStock > 0;
+
       const payload = {
         ...formData,
         slug: cleanSlug || `product-${Date.now()}`,
@@ -1241,8 +1250,8 @@ export function ProductFormModal({
         price,
         mrp,
         discountPercentage,
-        stock: Number(formData.stock) || 0,
-        inStock: formData.inStock !== false,
+        stock: normalizedStock,
+        inStock: effectiveInStock,
         comboItems: productType === 'combo' ? (formData.comboItems || []) : [],
         usageAdvice: formData.usageAdvice || '',
         variants: [
@@ -1250,7 +1259,7 @@ export function ProductFormModal({
             size: formData.netVolume || 'Standard Size',
             price,
             mrp,
-            inStock: formData.inStock !== false,
+            inStock: effectiveInStock,
           },
         ],
         images:
@@ -1699,7 +1708,7 @@ export function ProductFormModal({
                 <span className="text-[11px] font-bold uppercase tracking-wider text-plum block">
                   Retail Pricing & Inventory Thresholds
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-charcoal mb-1">
                       Selling Price (₹) *
@@ -1749,18 +1758,15 @@ export function ProductFormModal({
                       onChange={(e) => handleNumericChange('stock', e.target.value)}
                       className="w-full px-3 py-2 bg-white border border-border focus:border-plum rounded-lg text-sm font-bold text-charcoal focus:outline-none"
                     />
-                  </div>
-
-                  <div className="flex flex-col justify-end">
-                    <label className="flex items-center gap-2 cursor-pointer p-2 bg-white border border-border rounded-lg">
-                      <input
-                        type="checkbox"
-                        checked={formData.inStock}
-                        onChange={(e) => setFormData({ ...formData, inStock: e.target.checked })}
-                        className="w-4 h-4 text-plum rounded focus:ring-plum"
-                      />
-                      <span className="text-xs font-bold text-charcoal">Available In Stock</span>
-                    </label>
+                    {(Number(formData.stock) || 0) > 0 ? (
+                      <span className="text-[10px] text-emerald font-bold mt-0.5 block">
+                        In Stock ({Number(formData.stock)} units)
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-red-600 font-bold mt-0.5 block">
+                        Out of Stock (0 units)
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
