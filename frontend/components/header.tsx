@@ -74,13 +74,12 @@ export function Header({ onOpenSearch }: HeaderProps) {
             {/* Center: Luxury SENSEIN Logo */}
             <div className="text-center absolute left-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-auto">
               <BrandLogo
-                src="https://res.cloudinary.com/dqddawu42/image/upload/v1789820764/sensein/brand/sensein-navbar-logo.png"
                 variant="dark"
-                width={240}
-                height={45}
+                width={220}
+                height={60}
                 priority
                 unoptimized
-                imgClassName="h-[21px] sm:h-7 md:h-9 lg:h-10 w-auto max-w-[125px] xs:max-w-[155px] sm:max-w-none object-contain"
+                imgClassName="h-[29px] sm:h-9 md:h-10 lg:h-11 w-auto max-w-[140px] sm:max-w-none object-contain"
               />
             </div>
 
@@ -161,9 +160,9 @@ export function Header({ onOpenSearch }: HeaderProps) {
               <div className="flex items-center justify-between pb-3.5 border-b border-neutral-100">
                 <BrandLogo
                   variant="dark"
-                  width={130}
+                  width={145}
                   height={40}
-                  imgClassName="h-7 w-auto"
+                  imgClassName="h-8 w-auto"
                 />
                 <button
                   onClick={() => setIsMobileMenuOpen(false)}

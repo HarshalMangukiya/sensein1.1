@@ -1083,13 +1083,12 @@ export function AdminDashboard() {
       <header className="h-16 border-b border-border bg-white px-4 sm:px-8 flex items-center justify-between sticky top-0 z-40 shadow-xs print:hidden">
         <div className="flex items-center gap-4">
           <BrandLogo
-            src="https://res.cloudinary.com/dqddawu42/image/upload/v1789820764/sensein/brand/sensein-navbar-logo.png"
             variant="dark"
-            width={140}
-            height={30}
+            width={145}
+            height={40}
             priority
             unoptimized
-            imgClassName="h-7 w-auto object-contain"
+            imgClassName="h-8 w-auto object-contain"
           />
           <span className="hidden sm:inline-block text-[10px] uppercase font-bold tracking-[0.2em] px-2.5 py-0.5 rounded-full bg-plum/10 border border-plum/20 text-plum">
             Executive Console

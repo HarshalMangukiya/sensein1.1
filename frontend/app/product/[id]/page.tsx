@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Zap,
   Info,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   ChevronUp,
@@ -38,6 +39,8 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
   const [quantity, setQuantity] = useState(1);
   const [stockNotice, setStockNotice] = useState<string | null>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const thumbnailRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Accordion state: only one section open at a time
   const [openAccordions, setOpenAccordions] = useState<Record<string, boolean>>({
@@ -276,6 +279,22 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
     router.push('/checkout');
   };
 
+  const galleryImages = Array.isArray(product?.images) ? product.images : [];
+  const totalGalleryImages = galleryImages.length;
+
+  const selectImageWithSync = (nextIdx: number) => {
+    if (totalGalleryImages <= 0) return;
+    const normalizedIdx = ((nextIdx % totalGalleryImages) + totalGalleryImages) % totalGalleryImages;
+    setSelectedImageIndex(normalizedIdx);
+    const thumbButton = thumbnailRefs.current[normalizedIdx];
+    if (thumbButton) {
+      thumbButton.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  };
+
+  const handlePrevImage = () => selectImageWithSync(selectedImageIndex - 1);
+  const handleNextImage = () => selectImageWithSync(selectedImageIndex + 1);
+
   return (
     <div className="relative pb-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -295,14 +314,17 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
           {/* LEFT: MULTI-IMAGE GALLERY WITH THUMBNAILS & TRUST BADGES BELOW */}
           <div className="space-y-4 w-full">
             <div className="flex flex-col-reverse sm:flex-row gap-3 sm:gap-4 items-start w-full">
-              {/* Thumbnail Selector (Left Column) */}
-              {product.images.length > 1 && (
+              {/* Thumbnail Selector (Left Column on Desktop, Bottom Strip on Mobile) */}
+              {galleryImages.length > 1 && (
                 <div className="flex sm:flex-col gap-2.5 sm:gap-3 overflow-x-auto sm:overflow-y-auto w-full sm:w-20 md:w-24 shrink-0 sm:max-h-[560px] pb-2 sm:pb-0 scrollbar-thin">
-                  {product.images.map((img: string, idx: number) => (
+                  {galleryImages.map((img: string, idx: number) => (
                     <button
                       key={idx}
+                      ref={(el) => {
+                        thumbnailRefs.current[idx] = el;
+                      }}
                       type="button"
-                      onClick={() => setSelectedImageIndex(idx)}
+                      onClick={() => selectImageWithSync(idx)}
                       onMouseEnter={() => setSelectedImageIndex(idx)}
                       className={`aspect-square w-16 sm:w-full bg-white rounded-sm border p-1 shrink-0 transition-all cursor-pointer ${selectedImageIndex === idx
                         ? 'border-plum ring-2 ring-plum shadow-xs'
@@ -316,13 +338,62 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
               )}
 
               {/* Primary Main Image Frame (Right of Thumbnails) */}
-              <div className="relative aspect-square flex-1 w-full bg-white rounded-sm border border-border p-6 overflow-hidden flex items-center justify-center shadow-xs">
+              <div
+                className="relative aspect-square flex-1 w-full bg-white rounded-sm border border-border p-6 overflow-hidden flex items-center justify-center shadow-xs"
+                onTouchStart={(e) => {
+                  if (e.touches.length === 1) {
+                    touchStartRef.current = {
+                      x: e.touches[0].clientX,
+                      y: e.touches[0].clientY,
+                    };
+                  }
+                }}
+                onTouchEnd={(e) => {
+                  if (!touchStartRef.current || totalGalleryImages <= 1) {
+                    touchStartRef.current = null;
+                    return;
+                  }
+                  const touchEnd = e.changedTouches[0];
+                  if (touchEnd) {
+                    const diffX = touchStartRef.current.x - touchEnd.clientX;
+                    const diffY = touchStartRef.current.y - touchEnd.clientY;
+                    if (Math.abs(diffX) > 40 && Math.abs(diffX) > Math.abs(diffY)) {
+                      if (diffX > 0) handleNextImage();
+                      else handlePrevImage();
+                    }
+                  }
+                  touchStartRef.current = null;
+                }}
+              >
                 <img
                   data-main-product-image
-                  src={product.images[selectedImageIndex] || product.images[0]}
+                  src={galleryImages[selectedImageIndex] || galleryImages[0]}
                   alt={product.name}
                   className="w-full h-full object-contain hover:scale-110 transition-transform duration-500 cursor-zoom-in"
                 />
+                {totalGalleryImages > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePrevImage}
+                      aria-label="Previous product photo"
+                      className="sm:hidden absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/90 border border-border/80 shadow-md flex items-center justify-center text-plum hover:bg-plum hover:text-white active:scale-95 transition-all"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNextImage}
+                      aria-label="Next product photo"
+                      className="sm:hidden absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/90 border border-border/80 shadow-md flex items-center justify-center text-plum hover:bg-plum hover:text-white active:scale-95 transition-all"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                    <span className="sm:hidden absolute bottom-2.5 right-2.5 z-10 px-2 py-0.5 rounded-full bg-white/90 border border-border/70 text-[10px] font-semibold tracking-wider text-charcoal-muted">
+                      {selectedImageIndex + 1} / {totalGalleryImages}
+                    </span>
+                  </>
+                )}
                 {discountPercent > 0 && (
                   <span className="absolute top-4 left-4 bg-plum text-white text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-[1px]">
                     -{discountPercent}% OFF

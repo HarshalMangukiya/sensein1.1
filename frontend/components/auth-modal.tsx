@@ -110,9 +110,9 @@ export function AuthModal() {
             <div className="mb-4 sm:mb-6">
               <BrandLogo
                 variant="light"
-                width={135}
-                height={42}
-                imgClassName="h-6 sm:h-7 w-auto"
+                width={150}
+                height={41}
+                imgClassName="h-8 sm:h-9 w-auto"
                 href=""
               />
             </div>

@@ -27,8 +27,8 @@ export function BrandLogo({
   className = '',
   imgClassName = '',
   href = '/',
-  width = 170,
-  height = 52,
+  width = 180,
+  height = 49,
   priority = false,
   unoptimized = true,
   quality = 100,
@@ -36,8 +36,8 @@ export function BrandLogo({
   const logoSrc =
     src ||
     (variant === 'light'
-      ? 'https://res.cloudinary.com/dqddawu42/image/upload/v1789820762/sensein/brand/sensein-logo-white.png'
-      : 'https://res.cloudinary.com/dqddawu42/image/upload/v1789820760/sensein/brand/sensein-logo-dark.png');
+      ? '/images/sensein-logo-white.png'
+      : '/images/sensein-logo-plum.png');
 
   const logoImage = (
     <div className={`relative inline-flex items-center justify-center ${className}`}>

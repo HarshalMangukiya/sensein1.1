@@ -45,13 +45,12 @@ export function AdminLogin() {
         <div className="text-center mb-7">
           <div className="inline-flex items-center justify-center mb-3">
             <BrandLogo
-              src="https://res.cloudinary.com/dqddawu42/image/upload/v1789820764/sensein/brand/sensein-navbar-logo.png"
               variant="dark"
-              width={170}
-              height={36}
+              width={185}
+              height={50}
               priority
               unoptimized
-              imgClassName="h-8 w-auto object-contain"
+              imgClassName="h-10 w-auto object-contain"
             />
           </div>
 

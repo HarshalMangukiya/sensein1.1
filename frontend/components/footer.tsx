@@ -68,9 +68,9 @@ export function Footer() {
             <div className="mb-2">
               <BrandLogo
                 variant="light"
-                width={185}
-                height={57}
-                imgClassName="h-9 sm:h-10 w-auto"
+                width={200}
+                height={55}
+                imgClassName="h-10 sm:h-12 w-auto"
               />
             </div>
             <p className="text-xs text-white/70 max-w-sm leading-relaxed font-light">
