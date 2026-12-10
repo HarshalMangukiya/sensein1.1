@@ -341,19 +341,6 @@ export class ContentService implements OnModuleInit {
     try {
       const found = await this.bannerModel.findOne({ key: 'hero-banner' }).lean();
       if (found) {
-        if (
-          ((found as any).imageUrl && (found as any).imageUrl.includes('sensein-hair-wax-1.jpg')) ||
-          ((found as any).title && (found as any).title.includes('HAUTE SALON')) ||
-          ((found as any).ctaText && (found as any).ctaText.includes('STYLING WAX'))
-        ) {
-          await this.bannerModel.updateOne(
-            { key: 'hero-banner' },
-            { $set: DEFAULT_HERO_BANNER }
-          );
-          this.cachedHeroBanner = { ...DEFAULT_HERO_BANNER };
-          return this.cachedHeroBanner;
-        }
-
         const bannerData = found as any;
         if (!bannerData.slides || !Array.isArray(bannerData.slides) || bannerData.slides.length === 0) {
           bannerData.slides = [
@@ -526,22 +513,6 @@ export class ContentService implements OnModuleInit {
     try {
       const found = await this.showcaseModel.findOne({ key: 'real-results-showcase' }).lean();
       if (found && Array.isArray((found as any).cards) && (found as any).cards.length > 0) {
-        if ((found as any).cards.length === 4) {
-          const fifthCard = {
-            id: 'media-card-5',
-            mediaType: 'image',
-            image:
-              'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-            mediaUrl:
-              'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-          };
-          const updatedCards = [...(found as any).cards, fifthCard];
-          await this.showcaseModel.updateOne(
-            { key: 'real-results-showcase' },
-            { $set: { cards: updatedCards } }
-          );
-          (found as any).cards = updatedCards;
-        }
         this.cachedShowcase = found as any;
         return found;
       }

@@ -104,7 +104,7 @@ export function Header({ onOpenSearch }: HeaderProps) {
                   aria-label="Go to Dashboard"
                 >
                   <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-plum text-white text-[10px] sm:text-[11px] font-semibold flex items-center justify-center shadow-xs">
-                    {user.name.charAt(0)}
+                    {(user?.name || user?.email || 'P').charAt(0).toUpperCase()}
                   </div>
                 </Link>
               ) : (

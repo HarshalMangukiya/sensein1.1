@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsEmail, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested, IsDefined } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Min, ValidateNested, IsDefined } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -69,10 +69,12 @@ export class OrderItemDto {
 
   @ApiProperty()
   @IsNumber()
+  @Min(0)
   price: number;
 
   @ApiProperty()
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   quantity: number;
 
   @ApiProperty({ required: false })
@@ -97,16 +99,19 @@ export class CreateOrderDto {
 
   @ApiProperty({ type: [OrderItemDto] })
   @IsArray()
+  @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => OrderItemDto)
   items: OrderItemDto[];
 
   @ApiProperty({ example: 2598 })
   @IsNumber()
+  @Min(0)
   subtotal: number;
 
   @ApiProperty({ example: 259 })
   @IsNumber()
+  @Min(0)
   discount: number;
 
   @ApiProperty({ example: 'LUXE10', required: false })
@@ -117,10 +122,12 @@ export class CreateOrderDto {
 
   @ApiProperty({ example: 0 })
   @IsNumber()
+  @Min(0)
   shippingFee: number;
 
   @ApiProperty({ example: 2339 })
   @IsNumber()
+  @Min(0)
   total: number;
 
   @ApiProperty({ example: 'cashfree', enum: ['cashfree'] })
@@ -165,6 +172,22 @@ export class UpdateAdminVisibilityDto {
   @ApiProperty({ example: true })
   @IsBoolean()
   hidden: boolean;
+}
+
+export const ALLOWED_ORDER_STATUSES = [
+  'PENDING_CONFIRMATION',
+  'PENDING',
+  'CONFIRMED',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED',
+] as const;
+
+export class UpdateOrderStatusDto {
+  @ApiProperty({ example: 'CONFIRMED', enum: ALLOWED_ORDER_STATUSES })
+  @IsString()
+  @IsNotEmpty()
+  status: string;
 }
 
 export class UpdateOrderDetailsDto {

@@ -9,61 +9,58 @@ import { AppModule } from './app.module';
 import { ValidationPipe, Logger, INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
+import {
+  AllExceptionsFilter,
+  buildCorsOriginValidator,
+  securityHeadersMiddleware,
+} from './common/http-security';
 
 export async function createApp(): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule);
 
-  // Increase payload limit for image uploads to Cloudinary & capture rawBody for Cashfree webhooks
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.disable('x-powered-by');
+  app.use(securityHeadersMiddleware);
+
+  // Capture rawBody for Cashfree webhooks; keep request payload limit reasonable
   app.use(
     json({
-      limit: '50mb',
+      limit: '15mb',
       verify: (req: any, _res, buf) => {
         req.rawBody = buf.toString('utf8');
       },
     }),
   );
-  app.use(urlencoded({ extended: true, limit: '50mb' }));
+  app.use(urlencoded({ extended: true, limit: '15mb' }));
 
-  // Global CORS configuration for Next.js frontend
   app.enableCors({
-    origin: true,
+    origin: buildCorsOriginValidator(),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });
 
-  // Global DTO validation pipe
   app.useGlobalPipes(
     new ValidationPipe({
-      whitelist: false,
+      whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,
     }),
   );
+  app.useGlobalFilters(new AllExceptionsFilter());
 
-  // Swagger OpenAPI Documentation
-  const config = new DocumentBuilder()
-    .setTitle('SENSEIN PROFESSIONAL — Luxury Cosmetics & Haircare API')
-    .setDescription(
-      'Enterprise microservice architecture for SENSEIN luxury cosmetics. Features OTP auth with Redis, Cashfree payments, pincode logistics SLA, and B2B corporate inquiries.',
-    )
-    .setVersion('1.0.0')
-    .addTag('Authentication')
-    .addTag('Products')
-    .addTag('Payments')
-    .addTag('Shipping')
-    .addTag('Orders')
-    .addTag('Corporate Inquiries')
-    .addBearerAuth()
-    .build();
+  if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true') {
+    const config = new DocumentBuilder()
+      .setTitle('SENSEIN PROFESSIONAL — Luxury Cosmetics & Haircare API')
+      .setDescription(
+        'Enterprise microservice architecture for SENSEIN luxury cosmetics.',
+      )
+      .setVersion('1.0.0')
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document, {
-    customSiteTitle: 'SENSEIN API Docs',
-    customCss: `
-      .swagger-ui .topbar { background-color: #4A1528; }
-      .swagger-ui .btn.authorize { background-color: #4A1528; color: #fff; border-color: #4A1528; }
-    `,
-  });
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   return app;
 }

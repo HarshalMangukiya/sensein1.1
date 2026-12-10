@@ -201,10 +201,12 @@ export const useCartStore = create<CartStore>((set, get) => ({
 
   switchUserCart: (newUserEmail: string | null) => {
     const currentEmail = get().activeUserEmail;
+    const currentItems = get().items || [];
+
     // 1. Save current active cart before switching
     if (currentEmail) {
       persistCart(currentEmail, {
-        items: get().items,
+        items: currentItems,
         couponCode: get().couponCode,
         discountAmount: get().discountAmount,
       });
@@ -217,6 +219,54 @@ export const useCartStore = create<CartStore>((set, get) => ({
 
     // 2. Load the target user's cart from their specific storage key
     const targetData = readStoredCart(cleanNewEmail);
+
+    // 3. When transitioning from Guest -> Authenticated User, merge guest bag items so checkout doesn't drop them
+    if (!currentEmail && cleanNewEmail && currentItems.length > 0) {
+      const mergedMap = new Map<string, CartItem>();
+      for (const item of targetData.items || []) {
+        mergedMap.set(`${item.id}::${item.size}`, { ...item });
+      }
+      for (const guestItem of currentItems) {
+        const key = `${guestItem.id}::${guestItem.size}`;
+        const existing = mergedMap.get(key);
+        const cap =
+          typeof guestItem.maxStock === 'number'
+            ? guestItem.maxStock
+            : typeof existing?.maxStock === 'number'
+            ? existing.maxStock
+            : undefined;
+        if (existing) {
+          const combinedQty = existing.quantity + guestItem.quantity;
+          existing.quantity = typeof cap === 'number' ? Math.max(1, Math.min(cap, combinedQty)) : combinedQty;
+          if (typeof cap === 'number') existing.maxStock = cap;
+        } else {
+          mergedMap.set(key, { ...guestItem });
+        }
+      }
+      const mergedItems = Array.from(mergedMap.values());
+      const activeCoupon = get().couponCode || targetData.couponCode || '';
+      const activeDiscount = get().couponCode ? get().discountAmount : (targetData.discountAmount || 0);
+
+      persistCart(cleanNewEmail, {
+        items: mergedItems,
+        couponCode: activeCoupon,
+        discountAmount: activeDiscount,
+      });
+      // Clear guest storage once merged
+      persistCart(null, { items: [], couponCode: '', discountAmount: 0 });
+
+      set({
+        activeUserEmail: cleanNewEmail,
+        items: mergedItems,
+        couponCode: activeCoupon,
+        discountAmount: activeDiscount,
+        couponError: null,
+      });
+      if (activeCoupon) {
+        get().applyCouponAsync(activeCoupon);
+      }
+      return;
+    }
 
     set({
       activeUserEmail: cleanNewEmail,
@@ -526,101 +576,42 @@ export const useCartStore = create<CartStore>((set, get) => ({
     try {
       const res = await validateCouponApi(cleanCode, subtotal);
       if (res && res.valid) {
+        const verifiedDiscount = Math.max(0, Number(res.discountAmount || 0));
         set({
           couponCode: cleanCode,
-          discountAmount: res.discountAmount,
+          discountAmount: verifiedDiscount,
           couponError: null,
         });
-        persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: res.discountAmount });
+        persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: verifiedDiscount });
         return true;
-      } else if (res && res.error) {
-        set({
-          couponError: res.error,
-          couponCode: '',
-          discountAmount: 0,
-        });
-        persistCart(email, { items: get().items, couponCode: '', discountAmount: 0 });
-        return false;
       }
-    } catch (e) {
-      // Backend unreachable, fallback to offline rules
-    }
 
-    // Local fallback rules
-    if (cleanCode === 'LUXE10') {
-      const discount = Math.round(subtotal * 0.1);
-      set({ couponCode: cleanCode, discountAmount: discount, couponError: null });
-      persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: discount });
-      return true;
+      const reason = res?.error || 'Invalid coupon code or minimum order requirement not met.';
+      set({
+        couponError: reason,
+        couponCode: '',
+        discountAmount: 0,
+      });
+      persistCart(email, { items: get().items, couponCode: '', discountAmount: 0 });
+      return false;
+    } catch {
+      set({
+        couponError: 'Unable to validate coupon right now. Please try again.',
+        couponCode: '',
+        discountAmount: 0,
+      });
+      persistCart(email, { items: get().items, couponCode: '', discountAmount: 0 });
+      return false;
     }
-
-    if (cleanCode === 'SENSEIN200') {
-      if (subtotal < 1499) {
-        set({ couponError: 'SENSEIN200 requires minimum cart value of ₹1,499', couponCode: '', discountAmount: 0 });
-        persistCart(email, { items: get().items, couponCode: '', discountAmount: 0 });
-        return false;
-      }
-      set({ couponCode: cleanCode, discountAmount: 200, couponError: null });
-      persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: 200 });
-      return true;
-    }
-
-    if (cleanCode === 'VIP500') {
-      if (subtotal < 2500) {
-        set({ couponError: 'VIP500 requires minimum cart value of ₹2,500', couponCode: '', discountAmount: 0 });
-        persistCart(email, { items: get().items, couponCode: '', discountAmount: 0 });
-        return false;
-      }
-      set({ couponCode: cleanCode, discountAmount: 500, couponError: null });
-      persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: 500 });
-      return true;
-    }
-
-    set({ couponError: 'Invalid promo code. Check code or minimum order requirement.' });
-    return false;
   },
 
   applyCoupon: (code: string) => {
-    // Fire async verification immediately to validate against MongoDB Atlas
-    get().applyCouponAsync(code);
-
     const cleanCode = code.trim().toUpperCase();
-    const subtotal = get().getSubtotal();
-    const email = get().activeUserEmail;
-
     if (!cleanCode) {
-      set({ couponError: 'Please enter a valid coupon code' });
+      set({ couponError: 'Please enter a valid coupon code', couponCode: '', discountAmount: 0 });
       return false;
     }
-
-    if (cleanCode === 'LUXE10') {
-      const discount = Math.round(subtotal * 0.1);
-      set({ couponCode: cleanCode, discountAmount: discount, couponError: null });
-      persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: discount });
-      return true;
-    }
-
-    if (cleanCode === 'SENSEIN200') {
-      if (subtotal < 1499) {
-        set({ couponError: 'SENSEIN200 requires minimum cart value of ₹1,499' });
-        return false;
-      }
-      set({ couponCode: cleanCode, discountAmount: 200, couponError: null });
-      persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: 200 });
-      return true;
-    }
-
-    if (cleanCode === 'VIP500') {
-      if (subtotal < 2500) {
-        set({ couponError: 'VIP500 requires minimum cart value of ₹2,500' });
-        return false;
-      }
-      set({ couponCode: cleanCode, discountAmount: 500, couponError: null });
-      persistCart(email, { items: get().items, couponCode: cleanCode, discountAmount: 500 });
-      return true;
-    }
-
-    set({ couponCode: cleanCode, couponError: null });
+    get().applyCouponAsync(cleanCode);
     return true;
   },
 
@@ -644,19 +635,6 @@ export const useCartStore = create<CartStore>((set, get) => ({
   getShippingFee: () => {
     const subtotal = get().getSubtotal();
     if (subtotal === 0) return 0;
-    // Waive shipping fee for ₹1 test verification items so testing is exactly ₹1
-    const items = get().items;
-    if (
-      items.length > 0 &&
-      items.every(
-        (i) =>
-          i.id === 'sensein-test-pay-01' ||
-          i.slug === 'sensein-payment-verification-test' ||
-          i.price <= 1
-      )
-    ) {
-      return 0;
-    }
     return subtotal >= 999 ? 0 : 99;
   },
 

@@ -1,7 +1,17 @@
-import { Injectable, BadRequestException, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  UnauthorizedException,
+  Logger,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import * as crypto from 'crypto';
 import { Order, OrderDocument } from '../orders/order.schema';
+import { Product, ProductDocument } from '../products/product.schema';
+import { restoreInventoryForCancelledOrder } from '../products/stock.util';
 
 export interface PincodeServiceabilityResult {
   pincode: string;
@@ -45,6 +55,9 @@ export class ShippingService implements OnModuleInit {
 
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    @Optional()
+    @InjectModel(Product.name)
+    private readonly productModel?: Model<ProductDocument>,
   ) {}
 
   onModuleInit() {
@@ -123,6 +136,23 @@ export class ShippingService implements OnModuleInit {
         if (res.ok) {
           const data = await res.json();
           const deliveryData = data?.delivery_codes?.[0]?.postal_code;
+          if (!deliveryData && Array.isArray(data?.delivery_codes) && data.delivery_codes.length === 0) {
+            return {
+              pincode: cleanPin,
+              city: '',
+              state: '',
+              isServiceable: false,
+              courierPartner: 'Delhivery Express',
+              estimatedDays: 0,
+              estimatedDeliveryDate: 'Unavailable',
+              codAvailable: false,
+              prepaidAvailable: false,
+              expressDeliveryAvailable: false,
+              shippingCharge: 0,
+              freeShippingThreshold: 999,
+              source: 'delhivery-live',
+            };
+          }
           if (deliveryData) {
             const isPrepaid = deliveryData.pre_paid === 'Y';
             const isCod = deliveryData.cod === 'Y';
@@ -288,6 +318,13 @@ export class ShippingService implements OnModuleInit {
           error: 'Cannot generate an AWB for a cancelled order.',
         };
       }
+      const orderIsCod = (existingOrder.paymentMethod || '').toLowerCase().includes('cod');
+      if (!orderIsCod && String(existingOrder.paymentStatus || '').toUpperCase() !== 'PAID') {
+        return {
+          success: false,
+          error: 'Prepaid order payment is not confirmed as PAID.',
+        };
+      }
 
       const existingAwb = String(existingOrder.awbNumber || existingOrder.shipment?.awb || '').trim();
       if (existingAwb && existingAwb !== 'BD-PENDING' && !existingAwb.startsWith('PENDING')) {
@@ -434,7 +471,9 @@ export class ShippingService implements OnModuleInit {
         cod_amount,
         order_date: new Date().toISOString().replace('T', ' ').substring(0, 19),
         total_amount: String(payload.totalAmount),
-        seller_add: 'SENSEIN Laboratory, DLF Cyber City, Phase II',
+        seller_add:
+          (process.env.DELHIVERY_SELLER_ADDRESS || '').trim() ||
+          'Olive Enterprises, Mota Varachha, Surat, Gujarat - 394101',
         seller_name: this.clientName || 'OLIVE ENTERPRISE B2C',
         seller_inv: `INV-${resolvedOrderNumber}`,
         quantity: String((payload.items || []).reduce((s, i) => s + (i.quantity || 1), 0) || 1),
@@ -442,7 +481,7 @@ export class ShippingService implements OnModuleInit {
         shipment_width: 12,
         shipment_height: 10,
         weight: payload.weightGrams || 500,
-        seller_gst_tin: '07AAAAA0000A1Z5',
+        seller_gst_tin: (process.env.DELHIVERY_SELLER_GST || '').trim(),
         shipping_mode: 'Express',
         address_type: 'home',
       };
@@ -626,19 +665,25 @@ export class ShippingService implements OnModuleInit {
 
   private mapDelhiveryStatusToOrderStatus(rawStatus: string, currentOrderStatus?: string): string {
     const lowerStatus = String(rawStatus || '').trim().toLowerCase();
+    const prevUpper = String(currentOrderStatus || '').trim().toUpperCase();
+
     const isDelivered =
       !lowerStatus.includes('undeliver') &&
       (lowerStatus === 'delivered' ||
         /\bdelivered\b/.test(lowerStatus) ||
         lowerStatus === 'dlvd');
 
-    if (isDelivered) {
+    if (isDelivered || prevUpper === 'DELIVERED') {
       return 'DELIVERED';
     }
-    if (lowerStatus.includes('cancel') || lowerStatus.includes('rto')) {
+    if (
+      lowerStatus.includes('cancel') ||
+      /\brto\b/.test(lowerStatus) ||
+      lowerStatus.includes('return to origin')
+    ) {
       return 'CANCELLED';
     }
-    if (String(currentOrderStatus || '').toUpperCase() === 'CANCELLED') {
+    if (prevUpper === 'CANCELLED') {
       return 'CANCELLED';
     }
     return 'SHIPPED';
@@ -674,12 +719,15 @@ export class ShippingService implements OnModuleInit {
 
     try {
       const url = `${this.baseUrl}/api/v1/packages/json/?waybill=${encodeURIComponent(cleanAwb)}`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
       const res = await fetch(url, {
+        signal: controller.signal,
         headers: {
           Authorization: `Token ${this.apiToken}`,
           'Content-Type': 'application/json',
         },
-      });
+      }).finally(() => clearTimeout(timeoutId));
 
       if (res.ok) {
         const data = await res.json();
@@ -697,9 +745,8 @@ export class ShippingService implements OnModuleInit {
 
           const trackingUrl = `https://www.delhivery.com/track/package/${pkg.AWB || cleanAwb}`;
           const normalizedStatus = pkg.Status?.Status || 'In Transit';
-          const existingDoc = await this.orderModel
+          const existingDoc: any = await this.orderModel
             .findOne({ $or: [{ awbNumber: cleanAwb }, { 'shipment.awb': cleanAwb }] })
-            .select({ orderStatus: 1 })
             .lean()
             .catch(() => null);
           const mappedOrderStatus = this.mapDelhiveryStatusToOrderStatus(
@@ -707,7 +754,21 @@ export class ShippingService implements OnModuleInit {
             existingDoc?.orderStatus,
           );
 
-          // Asynchronously synchronize real Delhivery status to MongoDB
+          if (
+            mappedOrderStatus === 'CANCELLED' &&
+            existingDoc?._id &&
+            String(existingDoc.orderStatus || '').toUpperCase() !== 'CANCELLED'
+          ) {
+            await restoreInventoryForCancelledOrder(
+              this.productModel,
+              this.orderModel,
+              existingDoc._id,
+              existingDoc.items || [],
+              this.logger,
+            ).catch(() => undefined);
+          }
+
+          // Synchronize real Delhivery status to MongoDB
           this.orderModel.findOneAndUpdate(
             { $or: [{ awbNumber: cleanAwb }, { 'shipment.awb': cleanAwb }] },
             {
@@ -760,7 +821,9 @@ export class ShippingService implements OnModuleInit {
 
     // Fallback on network failure: Check last synchronized tracking in MongoDB
     try {
-      const order = await this.orderModel.findOne({ awbNumber: cleanAwb }).lean();
+      const order = await this.orderModel
+        .findOne({ $or: [{ awbNumber: cleanAwb }, { 'shipment.awb': cleanAwb }] })
+        .lean();
       if (order && order.shipment) {
         return {
           success: true,
@@ -808,8 +871,11 @@ export class ShippingService implements OnModuleInit {
 
     try {
       const url = `${this.baseUrl}/api/p/edit`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
       const res = await fetch(url, {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           Authorization: `Token ${this.apiToken}`,
           'Content-Type': 'application/json',
@@ -819,7 +885,7 @@ export class ShippingService implements OnModuleInit {
           waybill: cleanAwb,
           cancellation: 'true',
         }),
-      });
+      }).finally(() => clearTimeout(timeoutId));
 
       const data = await res.json().catch(() => null);
       if (res.ok && (data?.status === true || data?.Status === true || data?.success === true)) {
@@ -853,71 +919,109 @@ export class ShippingService implements OnModuleInit {
   async requestPickup(pickupDate?: string, expectedCount: number = 5) {
     const pickupDateStr = pickupDate || new Date().toISOString().substring(0, 10);
 
-    if (this.apiToken) {
-      try {
-        const url = `${this.baseUrl}/fm/request/new/`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Token ${this.apiToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            pickup_location: this.pickupLocation,
-            expected_package_count: expectedCount,
-            pickup_date: pickupDateStr,
-            pickup_time: '14:00:00',
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return { success: true, ...data };
-        }
-      } catch (err: any) {
-        this.logger.warn(`Delhivery Pickup Request failed: ${err.message}`);
-      }
+    if (!this.apiToken) {
+      throw new BadRequestException(
+        'Delhivery API token is not configured on the server; cannot request pickup.',
+      );
     }
 
-    return {
-      success: true,
-      pickupId: `PU-DEL-${Math.floor(100000 + Math.random() * 900000)}`,
-      pickupLocation: this.pickupLocation,
-      scheduledDate: pickupDateStr,
-      timeSlot: '02:00 PM - 05:00 PM',
-      expectedCount,
-      message: 'Delhivery pickup executive dispatch scheduled successfully.',
-    };
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const url = `${this.baseUrl}/fm/request/new/`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Token ${this.apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        pickup_location: this.pickupLocation,
+        expected_package_count: Math.max(1, Number(expectedCount) || 1),
+        pickup_date: pickupDateStr,
+        pickup_time: '14:00:00',
+      }),
+    }).finally(() => clearTimeout(timeoutId));
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new BadRequestException(
+        data?.error || data?.message || `Delhivery pickup request failed (HTTP ${res.status}).`,
+      );
+    }
+    return { success: true, ...data };
   }
 
   /**
-   * Webhook listener for Delhivery Automated Status Updates
+   * Webhook listener for Delhivery Automated Status Updates (Authenticated or Live-Verified)
    */
-  async handleWebhook(body: any) {
-    this.logger.log(`Received Delhivery Webhook ping: ${JSON.stringify(body)}`);
-    const waybill = body?.waybill || body?.awb || body?.ShipmentData?.[0]?.Shipment?.AWB;
-    const status = body?.status || body?.ShipmentData?.[0]?.Shipment?.Status?.Status;
+  async handleWebhook(body: any, providedSecret?: string) {
+    const configuredSecret = (process.env.DELHIVERY_WEBHOOK_SECRET || '').trim();
+    if (configuredSecret) {
+      const provided = String(providedSecret || '').replace(/^Bearer\s+/i, '').trim();
+      const a = crypto.createHash('sha256').update(configuredSecret).digest();
+      const b = crypto.createHash('sha256').update(provided).digest();
+      if (!provided || !crypto.timingSafeEqual(a, b)) {
+        throw new UnauthorizedException('Invalid Delhivery webhook secret.');
+      }
+    }
 
-    if (waybill && status) {
-      const existingDoc = await this.orderModel
+    const waybill = String(
+      body?.waybill || body?.awb || body?.ShipmentData?.[0]?.Shipment?.AWB || '',
+    ).trim();
+    const rawStatus = String(
+      body?.status || body?.ShipmentData?.[0]?.Shipment?.Status?.Status || '',
+    ).trim();
+
+    if (!waybill) {
+      return { received: true, ignored: true };
+    }
+
+    // If no dedicated webhook secret is configured, NEVER blindly trust raw status in body;
+    // instead trigger an authoritative live Delhivery API sync via our private apiToken!
+    if (!configuredSecret) {
+      if (!this.apiToken) {
+        throw new UnauthorizedException(
+          'Delhivery webhook rejected: configure DELHIVERY_WEBHOOK_SECRET or DELHIVERY_API_TOKEN.',
+        );
+      }
+      const synced = await this.trackShipment(waybill);
+      return { received: true, liveVerified: true, status: synced?.status || 'Synced' };
+    }
+
+    if (rawStatus) {
+      const existingDoc: any = await this.orderModel
         .findOne({ $or: [{ awbNumber: waybill }, { 'shipment.awb': waybill }] })
-        .select({ orderStatus: 1 })
         .lean()
         .catch(() => null);
       const mappedStatus = this.mapDelhiveryStatusToOrderStatus(
-        status,
+        rawStatus,
         existingDoc?.orderStatus,
       );
+      if (
+        mappedStatus === 'CANCELLED' &&
+        existingDoc?._id &&
+        String(existingDoc.orderStatus || '').toUpperCase() !== 'CANCELLED'
+      ) {
+        await restoreInventoryForCancelledOrder(
+          this.productModel,
+          this.orderModel,
+          existingDoc._id,
+          existingDoc.items || [],
+          this.logger,
+        ).catch(() => undefined);
+      }
       await this.orderModel.findOneAndUpdate(
         { $or: [{ awbNumber: waybill }, { 'shipment.awb': waybill }] },
         {
           $set: {
             orderStatus: mappedStatus,
-            'shipment.status': status,
+            'shipment.status': rawStatus,
             'shipment.lastSyncedAt': new Date(),
           },
         },
       );
-      this.logger.log(`Order with waybill ${waybill} updated to ${mappedStatus} (Delhivery status: ${status})`);
+      this.logger.log(`Order with waybill ${waybill} updated to ${mappedStatus} (Delhivery status: ${rawStatus})`);
     }
     return { received: true };
   }

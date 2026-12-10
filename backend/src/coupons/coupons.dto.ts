@@ -107,9 +107,10 @@ export class UpdateCouponDto {
 }
 
 export class ToggleCouponStatusDto {
-  @ApiProperty({ enum: CouponStatus, example: CouponStatus.PAUSED })
+  @ApiProperty({ enum: CouponStatus, example: CouponStatus.PAUSED, required: false })
+  @IsOptional()
   @IsEnum(CouponStatus)
-  status: CouponStatus;
+  status?: CouponStatus;
 }
 
 export class ValidateCouponDto {

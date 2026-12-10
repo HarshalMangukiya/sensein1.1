@@ -13,6 +13,9 @@ export class InquiriesService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEEDS !== 'true') {
+      return;
+    }
     try {
       const count = await this.inquiryModel.countDocuments();
       if (count === 0) {
@@ -65,7 +68,16 @@ export class InquiriesService implements OnModuleInit {
   async create(dto: CreateBulkInquiryDto): Promise<any> {
     const referenceCode = `B2B-SEN-${Math.floor(100000 + Math.random() * 900000)}`;
     const newRecord = {
-      ...dto,
+      distributionType: dto.distributionType,
+      organizationName: dto.organizationName,
+      gstin: dto.gstin,
+      contactPerson: dto.contactPerson,
+      email: dto.email,
+      phone: dto.phone,
+      estimatedQuantity: dto.estimatedQuantity,
+      expectedDeliveryDate: dto.expectedDeliveryDate,
+      productLines: dto.productLines,
+      notes: dto.notes,
       referenceCode,
       status: 'RECEIVED',
       submittedAt: new Date().toISOString(),
@@ -78,8 +90,7 @@ export class InquiriesService implements OnModuleInit {
       success: true,
       referenceCode,
       id: saved._id.toString(),
-      message: `Thank you, ${dto.contactPerson}. Your wholesale partnership dossier has been saved to MongoDB and forwarded to our Enterprise Concierge.`,
-      catalogPdfUrl: '/downloads/SENSEIN-Professional-Wholesale-Lookbook-2026.pdf',
+      message: `Thank you, ${dto.contactPerson}. Your wholesale partnership dossier has been saved and forwarded to our Enterprise Concierge.`,
     };
   }
 

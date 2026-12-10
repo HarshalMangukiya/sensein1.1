@@ -14,6 +14,7 @@ import { ProductCard } from '@/components/product-card';
 import { RealResultsCarousel } from '@/components/real-results-carousel';
 import { BeforeAfterSection } from '@/components/before-after-section';
 import { WhyChooseSensein } from '@/components/why-choose-sensein';
+import { sanitizeHref } from '@/lib/sanitize-url';
 import {
   fetchProducts,
   clearLegacyProductStorage,
@@ -408,7 +409,7 @@ export function HomePageClient({
                       }animate-in fade-in slide-in-from-bottom-4 duration-700`}
                     >
                       <Link
-                        href={(slide.ctaLink || '').trim() || '/shop'}
+                        href={sanitizeHref(slide.ctaLink, '/shop')}
                         className="inline-flex items-center justify-center px-8 py-3.5 sm:px-10 sm:py-4 bg-[#5A3859] hover:bg-[#6D436C] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl hover:shadow-[0_10px_25px_-5px_rgba(90,56,89,0.5)] transform hover:-translate-y-0.5 active:translate-y-0"
                       >
                         {slide.ctaText}
@@ -534,7 +535,7 @@ export function HomePageClient({
                 </p>
               </div>
               <Link
-                href={privilegeBanner.ctaLink || '/shop'}
+                href={sanitizeHref(privilegeBanner.ctaLink, '/shop')}
                 className="w-full sm:w-auto text-center flex-shrink-0 px-7 py-3.5 bg-white hover:bg-[#FAF7F5] text-[#5A3859] hover:text-[#432542] text-xs font-bold uppercase tracking-widest rounded-sm transition-all duration-300 shadow-md hover:shadow-lg transform hover:-translate-y-0.5 active:translate-y-0"
               >
                 {privilegeBanner.ctaText || 'Start Curating Your Bag'}

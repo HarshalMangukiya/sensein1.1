@@ -1030,6 +1030,7 @@ export function AdminDashboard() {
   };
 
   const updateInquiryStatus = async (idOrRef: string, newStatus: string) => {
+    const snapshot = inquiries;
     setInquiries((prev) =>
       prev.map((i) =>
         i.id === idOrRef || i.referenceCode === idOrRef
@@ -1037,7 +1038,13 @@ export function AdminDashboard() {
           : i
       )
     );
-    await updateInquiryStatusApi(idOrRef, newStatus);
+    try {
+      await updateInquiryStatusApi(idOrRef, newStatus);
+      setToast({ text: `Inquiry status updated to "${newStatus}".`, type: 'success' });
+    } catch (err: any) {
+      setInquiries(snapshot);
+      setToast({ text: err?.message || 'Failed to update inquiry status.', type: 'error' });
+    }
   };
 
   // Computed Real Overview Metrics (exclude cancelled orders from active gross revenue)
@@ -1145,7 +1152,7 @@ export function AdminDashboard() {
             <button
               onClick={() => {
                 setActiveTab('orders');
-                fetchOrders(debouncedSearch, orderFilter);
+                fetchOrders(debouncedSearch, orderFilter, showHiddenOrders);
               }}
               className={`flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all w-full text-left whitespace-nowrap ${activeTab === 'orders'
                 ? 'bg-plum text-white shadow-sm'
@@ -2307,14 +2314,14 @@ export function AdminDashboard() {
                           <td className="p-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               <button
-                                onClick={() => updateProductStock(p.id, -5)}
+                                onClick={() => updateProductStock(p.id || p._id, -5)}
                                 className="px-2 py-1 bg-[#FAF7F5] hover:bg-neutral-200 border border-border rounded text-charcoal font-mono text-xs transition-colors"
                                 title="Decrease by 5"
                               >
                                 -5
                               </button>
                               <button
-                                onClick={() => updateProductStock(p.id, 10)}
+                                onClick={() => updateProductStock(p.id || p._id, 10)}
                                 className="px-2 py-1 bg-plum/10 hover:bg-plum/20 text-plum border border-plum/20 rounded font-mono text-xs transition-colors"
                                 title="Restock +10"
                               >
@@ -2331,12 +2338,12 @@ export function AdminDashboard() {
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
                               <button
-                                onClick={() => handleDeleteProduct(p.id, p.name)}
-                                disabled={deletingProductId === p.id}
+                                onClick={() => handleDeleteProduct(p.id || p._id, p.name)}
+                                disabled={deletingProductId === (p.id || p._id)}
                                 className="p-1.5 text-charcoal-muted hover:text-red-600 hover:bg-red-50 border border-border rounded transition-colors disabled:opacity-50"
                                 title="Delete formulation from catalog"
                               >
-                                {deletingProductId === p.id ? (
+                                {deletingProductId === (p.id || p._id) ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" />
                                 ) : (
                                   <Trash2 className="w-3.5 h-3.5" />

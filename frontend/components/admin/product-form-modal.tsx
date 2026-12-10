@@ -1254,14 +1254,17 @@ export function ProductFormModal({
         inStock: effectiveInStock,
         comboItems: productType === 'combo' ? (formData.comboItems || []) : [],
         usageAdvice: formData.usageAdvice || '',
-        variants: [
-          {
-            size: formData.netVolume || 'Standard Size',
-            price,
-            mrp,
-            inStock: effectiveInStock,
-          },
-        ],
+        variants:
+          Array.isArray(formData.variants) && formData.variants.length > 1
+            ? formData.variants.map((v: any) => ({ ...v, inStock: effectiveInStock }))
+            : [
+                {
+                  size: formData.netVolume || 'Standard Size',
+                  price,
+                  mrp,
+                  inStock: effectiveInStock,
+                },
+              ],
         images:
           formData.images && formData.images.length > 0
             ? formData.images

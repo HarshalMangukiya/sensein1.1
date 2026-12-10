@@ -8,6 +8,7 @@ import {
   fetchAnnouncementBarConfig,
   getAnnouncementBarFromStorage,
 } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitize-url';
 
 export function AnnouncementBar() {
   const [config, setConfig] = useState<AnnouncementBarConfig>(DEFAULT_ANNOUNCEMENT_CONFIG);
@@ -52,7 +53,7 @@ export function AnnouncementBar() {
         <React.Fragment key={`${prefix}-${item.id || idx}`}>
           {item.link ? (
             <Link
-              href={item.link}
+              href={sanitizeHref(item.link, '/shop')}
               className="hover:underline transition-opacity hover:opacity-90 flex items-center"
             >
               <span

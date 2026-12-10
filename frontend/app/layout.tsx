@@ -28,10 +28,26 @@ const playfair = Playfair_Display({
   display: 'swap',
 });
 
+const siteUrl =
+  (process.env.NEXT_PUBLIC_FRONTEND_URL || 'https://sensein.in').trim().replace(/\/+$/, '');
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: 'SENSEIN PROFESSIONAL — Luxury Cosmetics & Bio-Active Haircare',
   description: 'Pioneering cellular trichology, restorative keratin complexes, and pure French plum formulations. Salon grade luxury hair and skincare engineered for radiant perfection.',
-  keywords: ['luxury haircare', 'SENSEIN PROFESSIONAL', 'keratin mask', 'hair serum', 'sulfate free shampoo', 'caviar scalp treatment'],
+  keywords: ['luxury haircare', 'SENSEIN PROFESSIONAL', 'keratin mask', 'hair serum', 'sulfate free shampoo'],
+  openGraph: {
+    type: 'website',
+    siteName: 'SENSEIN PROFESSIONAL',
+    title: 'SENSEIN PROFESSIONAL — Luxury Cosmetics & Bio-Active Haircare',
+    description: 'Salon-grade bio-active botanical haircare engineered for Indian hair textures.',
+    url: siteUrl,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'SENSEIN PROFESSIONAL — Luxury Haircare',
+    description: 'Salon-grade bio-active botanical haircare engineered for Indian hair textures.',
+  },
 };
 
 export default function RootLayout({

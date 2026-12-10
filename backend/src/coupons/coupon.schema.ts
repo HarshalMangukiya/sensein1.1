@@ -16,7 +16,7 @@ export enum CouponStatus {
 
 @Schema({ timestamps: true, collection: 'coupons' })
 export class Coupon {
-  @Prop({ required: true, unique: true, uppercase: true, trim: true })
+  @Prop({ required: true, uppercase: true, trim: true })
   code: string;
 
   @Prop({ required: true, trim: true })

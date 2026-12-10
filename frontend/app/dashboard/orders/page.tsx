@@ -5,6 +5,7 @@ import { Package, ExternalLink, Truck, CheckCircle2, Copy, Check, X, Loader2, Ma
 import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { fetchUserOrders, fetchOrderShipmentApi } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitize-url';
 
 const resolveOrderAwb = (order: any): string => {
   const awb = (order?.awbNumber || order?.shipment?.awb || '').toString().trim();
@@ -61,6 +62,7 @@ export default function OrdersPage() {
   const { user } = useAuthStore();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null);
   const [selectedTracking, setSelectedTracking] = useState<any | null>(null);
   const [trackingData, setTrackingData] = useState<any | null>(null);
@@ -73,13 +75,20 @@ export default function OrdersPage() {
       setLoading(false);
       return;
     }
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       const userIdentifier = user.email || user.id;
       const data = await fetchUserOrders(userIdentifier);
       setOrders(data || []);
-    } catch (err) {
+      setLoadError(null);
+    } catch (err: any) {
       console.error('Failed to load user orders:', err);
+      if (!silent) {
+        setLoadError(err?.message || 'Unable to load your order history right now.');
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -215,6 +224,17 @@ export default function OrdersPage() {
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        <div className="bg-white border border-red-200 rounded-xl p-8 text-center space-y-4 shadow-xs">
+          <p className="text-sm font-semibold text-red-700">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => loadOrders(false)}
+            className="inline-flex items-center gap-2 px-6 py-2.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-bold rounded-sm transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Try Again
+          </button>
+        </div>
       ) : orders.length === 0 ? (
         <div className="bg-white border border-border rounded-xl p-8 sm:p-12 text-center space-y-4 shadow-xs">
           <div className="w-16 h-16 rounded-full bg-plum/5 text-plum flex items-center justify-center mx-auto">
@@ -275,7 +295,15 @@ export default function OrdersPage() {
                       <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-charcoal-muted">
                         Payment Status
                       </p>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 mt-0.5">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border mt-0.5 ${
+                          String(order.paymentStatus || '').toUpperCase() === 'FAILED'
+                            ? 'text-red-700 bg-red-50 border-red-200'
+                            : String(order.paymentStatus || '').toUpperCase() === 'PENDING'
+                            ? 'text-amber-700 bg-amber-50 border-amber-200'
+                            : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
                         <CheckCircle2 className="w-3 h-3" /> {order.paymentStatus || 'PAID'}
                       </span>
                     </div>
@@ -328,7 +356,7 @@ export default function OrdersPage() {
                         </button>
                         {trackingPortalUrl && (
                           <a
-                            href={trackingPortalUrl}
+                            href={sanitizeHref(trackingPortalUrl, '#')}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-plum hover:underline"
@@ -665,15 +693,21 @@ export default function OrdersPage() {
               <div className="pt-4 border-t border-border space-y-1.5 text-xs">
                 <div className="flex justify-between text-charcoal-muted">
                   <span>Subtotal</span>
-                  <span>₹{(selectedInvoice.subtotal || selectedInvoice.total).toLocaleString('en-IN')}</span>
+                  <span>₹{Number(selectedInvoice.subtotal ?? selectedInvoice.total ?? 0).toLocaleString('en-IN')}</span>
                 </div>
+                {Number(selectedInvoice.discount || 0) > 0 && (
+                  <div className="flex justify-between text-emerald">
+                    <span>Privilege Discount{selectedInvoice.couponCode ? ` (${selectedInvoice.couponCode})` : ''}</span>
+                    <span>-₹{Number(selectedInvoice.discount).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-charcoal-muted">
                   <span>Shipping & Handling</span>
-                  <span>₹{(selectedInvoice.shippingFee || 0).toLocaleString('en-IN')}</span>
+                  <span>₹{Number(selectedInvoice.shippingFee || 0).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between font-bold text-charcoal text-sm pt-2 border-t border-border">
                   <span>Total Paid (Cashfree)</span>
-                  <span className="text-plum">₹{(selectedInvoice.total || 0).toLocaleString('en-IN')}</span>
+                  <span className="text-plum">₹{Number(selectedInvoice.total || 0).toLocaleString('en-IN')}</span>
                 </div>
                 {(selectedInvoice.cashfreePaymentId || selectedInvoice.razorpayPaymentId) && (
                   <p className="text-[11px] text-charcoal-subtle font-mono pt-1">

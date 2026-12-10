@@ -18,7 +18,7 @@ export class Product {
     description?: string;
   }>;
 
-  @Prop({ default: 50 })
+  @Prop({ default: 50, min: 0 })
   stock?: number;
 
   @Prop({ required: true })
@@ -39,10 +39,10 @@ export class Product {
   @Prop({ default: 'Bestsellers' })
   curatedCollection: string;
 
-  @Prop({ required: true })
+  @Prop({ required: true, min: 0 })
   price: number;
 
-  @Prop({ required: true })
+  @Prop({ required: true, min: 0 })
   mrp: number;
 
   @Prop({ default: 0 })

@@ -27,10 +27,7 @@ export const useAdminStore = create<AdminStore>()(
       adminToken: null,
 
       login: async (usernameOrEmail: string, pass: string) => {
-        let cleanIdentifier = (usernameOrEmail || '').trim().toLowerCase();
-        if (cleanIdentifier === 'admin') {
-          cleanIdentifier = 'admin@sensein.com';
-        }
+        const cleanIdentifier = (usernameOrEmail || '').trim().toLowerCase();
         const cleanPass = (pass || '').trim();
 
         try {

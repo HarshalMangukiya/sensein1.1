@@ -47,6 +47,12 @@ export const useAuthStore = create<AuthStore>()(
           localStorage.removeItem('sensein_token');
           localStorage.removeItem('sensein_user');
           localStorage.removeItem('sensein_auth_storage');
+          localStorage.removeItem('sensein_pending_cf_order');
+          try {
+            sessionStorage.removeItem('sensein_pending_cf_order');
+          } catch {
+            // Ignore sessionStorage error
+          }
         }
         set({ user: null, token: null });
 

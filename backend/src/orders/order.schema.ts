@@ -27,19 +27,19 @@ export class Order {
   @Prop({ type: Array, required: true })
   items: Array<any>;
 
-  @Prop({ required: true })
+  @Prop({ required: true, min: 0 })
   subtotal: number;
 
-  @Prop({ default: 0 })
+  @Prop({ default: 0, min: 0 })
   discount: number;
 
   @Prop()
   couponCode?: string;
 
-  @Prop({ default: 0 })
+  @Prop({ default: 0, min: 0 })
   shippingFee: number;
 
-  @Prop({ required: true })
+  @Prop({ required: true, min: 0 })
   total: number;
 
   @Prop({ default: 'cashfree' })
@@ -110,6 +110,12 @@ export class Order {
 
   @Prop({ default: false })
   stockRestored?: boolean;
+
+  @Prop({ default: false })
+  couponUsageRecorded?: boolean;
+
+  @Prop({ default: false })
+  confirmationEmailSent?: boolean;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);

@@ -90,7 +90,7 @@ function ShopContent() {
     { label: 'Under ₹1,000', value: 'under-1000', min: 0, max: 1000 },
     { label: '₹1,000 to ₹1,499', value: '1000-1500', min: 1000, max: 1500 },
     { label: '₹1,500 to ₹2,499', value: '1500-2500', min: 1500, max: 2500 },
-    { label: '₹2,500 & Above', value: '2500-above', min: 2500, max: 10000 },
+    { label: '₹2,500 & Above', value: '2500-above', min: 2500, max: undefined },
   ];
 
   const ratingOptions = [

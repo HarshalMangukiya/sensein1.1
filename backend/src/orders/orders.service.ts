@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   InternalServerErrorException,
   Logger,
   OnModuleInit,
@@ -9,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import * as crypto from 'crypto';
 import { Order, OrderDocument } from './order.schema';
 import { CreateOrderDto, UpdateOrderDetailsDto } from './orders.dto';
 import { ShippingService } from '../shipping/shipping.service';
@@ -19,6 +21,7 @@ import {
   deductInventoryForOrder,
   restoreInventoryForCancelledOrder,
 } from '../products/stock.util';
+import { escapeHtml, escapeRegex } from '../common/http-security';
 
 export interface OrderRecord {
   id: string;
@@ -62,6 +65,9 @@ export class OrdersService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEEDS !== 'true') {
+      return;
+    }
     try {
       const count = await this.orderModel.countDocuments();
       if (count === 0) {
@@ -265,7 +271,7 @@ export class OrdersService implements OnModuleInit {
 
     let createdOrder: any = null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const orderNumber = `SEN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+      const orderNumber = `SEN-${new Date().getFullYear()}-${crypto.randomInt(10000, 100000)}`;
       try {
         createdOrder = await this.orderModel.create({
           ...baseOrderData,
@@ -314,6 +320,36 @@ export class OrdersService implements OnModuleInit {
     this.ordersStore.set(orderRecord.orderNumber, orderRecord);
 
     return orderRecord;
+  }
+
+  async getShipmentForActor(
+    idOrNumber: string,
+    authUser: any,
+    isAdmin: boolean,
+  ): Promise<any> {
+    const isObjectId = idOrNumber && /^[0-9a-fA-F]{24}$/.test(idOrNumber);
+    const query: any = { $or: [{ orderNumber: idOrNumber }, { id: idOrNumber }] };
+    if (isObjectId) query.$or.push({ _id: idOrNumber });
+
+    const order: any = await this.orderModel.findOne(query).lean();
+    if (!order) {
+      throw new NotFoundException(`Order ${idOrNumber} not found.`);
+    }
+
+    if (!isAdmin) {
+      const callerEmail = String(authUser?.email || '').trim().toLowerCase();
+      const callerSub = String(authUser?.sub || '').trim();
+      const orderEmail = String(order.customer?.email || '').trim().toLowerCase();
+      const orderUserId = String(order.userId || order.customer?.userId || '').trim();
+      const isOwner =
+        (callerEmail && orderEmail && callerEmail === orderEmail) ||
+        (callerSub && orderUserId && callerSub === orderUserId);
+      if (!isOwner) {
+        throw new ForbiddenException('You do not have permission to view this order shipment.');
+      }
+    }
+
+    return this.getShipment(idOrNumber);
   }
 
   /**
@@ -400,7 +436,7 @@ export class OrdersService implements OnModuleInit {
       }
 
       if (filter?.status && filter.status.toUpperCase() !== 'ALL') {
-        const s = filter.status.trim().toUpperCase().replace(/\s+/g, '_');
+        const s = escapeRegex(filter.status.trim().toUpperCase().replace(/\s+/g, '_'));
         if (s === 'SHIPPED') {
           query.orderStatus = { $in: ['SHIPPED', 'DISPATCHED', 'shipped', 'dispatched'] };
         } else if (s === 'PENDING_CONFIRMATION' || s === 'PENDING') {
@@ -413,7 +449,7 @@ export class OrdersService implements OnModuleInit {
       }
 
       if (filter?.search && filter.search.trim() !== '') {
-        const term = filter.search.trim();
+        const term = escapeRegex(filter.search.trim());
         const regex = { $regex: term, $options: 'i' };
         const searchConditions: any[] = [
           { orderNumber: regex },
@@ -533,18 +569,19 @@ export class OrdersService implements OnModuleInit {
 
   async findByUser(userIdOrEmail: string): Promise<any[]> {
     try {
-      const normalized = userIdOrEmail.toLowerCase().trim();
-      const isObjectId = userIdOrEmail.match(/^[0-9a-fA-F]{24}$/);
+      const cleanRaw = String(userIdOrEmail || '').trim();
+      const normalized = cleanRaw.toLowerCase();
+      const isObjectId = /^[0-9a-fA-F]{24}$/.test(cleanRaw);
 
-      const escapedEmail = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedEmail = escapeRegex(normalized);
       const conditions: any[] = [
         { 'customer.email': normalized },
         { 'customer.email': new RegExp(`^${escapedEmail}$`, 'i') },
-        { userId: userIdOrEmail },
-        { 'customer.userId': userIdOrEmail },
+        { userId: cleanRaw },
+        { 'customer.userId': cleanRaw },
       ];
       if (isObjectId) {
-        conditions.push({ userId: isObjectId });
+        conditions.push({ userId: cleanRaw });
       }
 
       const list = await this.orderModel
@@ -591,40 +628,44 @@ export class OrdersService implements OnModuleInit {
     const recipientEmail = (order?.customer?.email || '').trim();
     if (!recipientEmail || !this.mailService.isConfigured()) return false;
 
-    const orderNumber = order.orderNumber || order.id;
-    const customerName = order.customer?.name || 'Valued Patron';
-    const awb = order.awbNumber || order.shipment?.awb || '';
-    const trackingUrl =
+    const orderNumber = escapeHtml(order.orderNumber || order.id);
+    const customerName = escapeHtml(order.customer?.name || 'Valued Patron');
+    const safeCarrier = escapeHtml(order.carrier || 'Delhivery Express Priority');
+    const awbRaw = String(order.awbNumber || order.shipment?.awb || '').trim();
+    const awb = escapeHtml(awbRaw);
+    const rawTrackingUrl = String(
       order.trackingUrl ||
-      order.shipment?.trackingUrl ||
-      (awb ? `https://www.delhivery.com/track/package/${awb}` : '');
+        order.shipment?.trackingUrl ||
+        (awbRaw ? `https://www.delhivery.com/track/package/${awbRaw}` : ''),
+    ).trim();
+    const trackingUrl = /^https:\/\//i.test(rawTrackingUrl) ? escapeHtml(rawTrackingUrl) : '';
 
-    let subject = `Order Update (${orderNumber}) — SENSEIN PROFESSIONAL`;
+    let subject = `Order Update (${order.orderNumber || order.id}) — SENSEIN PROFESSIONAL`;
     let headline = `Your order ${orderNumber} status is updated`;
     let detailHtml = '';
 
     if (newStatus === 'SHIPPED') {
-      subject = `Dispatched: Order ${orderNumber} is on the way — SENSEIN PROFESSIONAL`;
+      subject = `Dispatched: Order ${order.orderNumber || order.id} is on the way — SENSEIN PROFESSIONAL`;
       headline = `Your Order Has Been Dispatched`;
       detailHtml = `
-        <p>Great news! Your order <strong>${orderNumber}</strong> has been handed over to <strong>${order.carrier || 'Delhivery Express Priority'}</strong>.</p>
+        <p>Great news! Your order <strong>${orderNumber}</strong> has been handed over to <strong>${safeCarrier}</strong>.</p>
         ${awb ? `<p><strong>Tracking ID (AWB):</strong> <code style="background:#FAF7F5;padding:3px 8px;border:1px solid #EAE5E0;border-radius:4px;">${awb}</code></p>` : ''}
         ${trackingUrl ? `<p><a href="${trackingUrl}" style="display:inline-block;padding:10px 18px;background:#5A3859;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:bold;">Track Package Live</a></p>` : ''}
       `;
     } else if (newStatus === 'DELIVERED') {
-      subject = `Delivered: Order ${orderNumber} — SENSEIN PROFESSIONAL`;
+      subject = `Delivered: Order ${order.orderNumber || order.id} — SENSEIN PROFESSIONAL`;
       headline = `Your Order Has Been Delivered`;
       detailHtml = `
         <p>Your order <strong>${orderNumber}</strong> has been delivered${awb ? ` (AWB: <strong>${awb}</strong>)` : ''}. We hope you enjoy your SENSEIN PROFESSIONAL formulations!</p>
         <p>Need assistance? Reply to <a href="mailto:senseinindia2024@gmail.com">senseinindia2024@gmail.com</a> or call <strong>1800 891 0710</strong>.</p>
       `;
     } else if (newStatus === 'CANCELLED') {
-      subject = `Order Cancelled (${orderNumber}) — SENSEIN PROFESSIONAL`;
+      subject = `Order Cancelled (${order.orderNumber || order.id}) — SENSEIN PROFESSIONAL`;
       headline = `Order Cancellation Confirmation`;
       const isPaid = String(order.paymentStatus || '').toUpperCase() === 'PAID';
       detailHtml = `
         <p>Your order <strong>${orderNumber}</strong> has been marked as <strong>Cancelled</strong>.</p>
-        ${isPaid ? `<p>Since this was a prepaid order of <strong>₹${Number(order.total || 0).toLocaleString('en-IN')}</strong>, any eligible refund will be credited back to your original payment method within <strong>5–7 business days</strong>.</p>` : ''}
+        ${isPaid ? `<p>For your prepaid order of <strong>₹${Number(order.total || 0).toLocaleString('en-IN')}</strong>, eligible refunds are processed back to your original payment method after verification (typically 5–7 business days).</p>` : ''}
         <p>Questions? Contact us at <a href="mailto:senseinindia2024@gmail.com">senseinindia2024@gmail.com</a> or <strong>1800 891 0710</strong>.</p>
       `;
     }
@@ -652,13 +693,24 @@ export class OrdersService implements OnModuleInit {
   }
 
   async updateStatus(idOrNumber: string, status: string): Promise<any> {
-    const isObjectId = idOrNumber.match(/^[0-9a-fA-F]{24}$/);
+    if (!status || typeof status !== 'string') {
+      throw new BadRequestException('Order status is required.');
+    }
+    const isObjectId = /^[0-9a-fA-F]{24}$/.test(idOrNumber);
     const query: any = { $or: [{ orderNumber: idOrNumber }] };
     if (isObjectId) query.$or.push({ _id: idOrNumber });
 
     const normalizedStatusRaw = status.trim().toUpperCase().replace(/\s+/g, '_');
     const normalizedStatus =
       normalizedStatusRaw === 'PENDING' ? 'PENDING_CONFIRMATION' : normalizedStatusRaw;
+
+    if (
+      !['PENDING_CONFIRMATION', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED'].includes(
+        normalizedStatus,
+      )
+    ) {
+      throw new BadRequestException(`Unsupported order status: ${normalizedStatus}`);
+    }
 
     const existingDb: any = await this.orderModel.findOne(query).lean().catch(() => null);
     const existing = existingDb || this.ordersStore.get(idOrNumber);
@@ -669,6 +721,8 @@ export class OrdersService implements OnModuleInit {
 
     const actions: string[] = [];
     const existingAwb = String(existing.awbNumber || existing.shipment?.awb || '').trim();
+    const prevStatus = String(existing.orderStatus || '').trim().toUpperCase().replace(/\s+/g, '_');
+    const isCod = (existing.paymentMethod || '').toLowerCase().includes('cod');
 
     if (normalizedStatus === 'PENDING_CONFIRMATION' && existingAwb) {
       throw new BadRequestException(
@@ -676,20 +730,36 @@ export class OrdersService implements OnModuleInit {
       );
     }
 
-    // Execute workflow actions corresponding to status transition (no implicit AWB generation here)
-    if (normalizedStatus === 'CONFIRMED') {
-      actions.push(existingAwb ? `AWB ${existingAwb} active` : 'Confirmed by Admin — ready for AWB generation');
-    } else if (normalizedStatus === 'SHIPPED') {
-      if (existingAwb) {
-        actions.push(`AWB ${existingAwb} active`);
-      }
-      const emailed = await this.sendOrderStatusEmail(existing, 'SHIPPED');
-      actions.push(emailed ? 'Dispatch email sent' : 'Dispatch status saved');
-    } else if (normalizedStatus === 'DELIVERED') {
-      const emailed = await this.sendOrderStatusEmail(existing, 'DELIVERED');
-      actions.push(emailed ? 'Delivery email sent' : 'Marked Delivered');
-    } else if (normalizedStatus === 'CANCELLED') {
-      const prevStatus = String(existing.orderStatus || '').toUpperCase();
+    if (
+      (normalizedStatus === 'CONFIRMED' || normalizedStatus === 'SHIPPED') &&
+      !isCod &&
+      String(existing.paymentStatus || '').toUpperCase() !== 'PAID'
+    ) {
+      throw new BadRequestException(
+        `Prepaid order ${existing.orderNumber || idOrNumber} cannot move to ${normalizedStatus} while paymentStatus is ${existing.paymentStatus || 'PENDING'}.`,
+      );
+    }
+
+    // Re-opening a cancelled order must re-validate and re-deduct stock if stock was restored
+    if (prevStatus === 'CANCELLED' && normalizedStatus !== 'CANCELLED' && existing.stockRestored) {
+      await validateOrderItemsStock(this.productModel, existing.items || [], true);
+      await this.orderModel
+        .updateOne(
+          { _id: existing._id },
+          { $set: { stockDeducted: false, stockRestored: false } },
+        )
+        .catch(() => undefined);
+      await deductInventoryForOrder(
+        this.productModel,
+        this.orderModel,
+        existing._id,
+        existing.items || [],
+        this.logger,
+      );
+      actions.push('Stock re-allocated');
+    }
+
+    if (normalizedStatus === 'CANCELLED') {
       if (existingAwb && prevStatus !== 'DELIVERED') {
         const cancelRes = await this.shippingService.cancelShipment(existingAwb);
         actions.push(cancelRes.message);
@@ -706,8 +776,6 @@ export class OrdersService implements OnModuleInit {
           actions.push('Stock restored');
         }
       }
-      const emailed = await this.sendOrderStatusEmail(existing, 'CANCELLED');
-      if (emailed) actions.push('Cancellation email sent');
     }
 
     const updateSet: Record<string, any> = { orderStatus: normalizedStatus };
@@ -721,6 +789,22 @@ export class OrdersService implements OnModuleInit {
       .findOneAndUpdate(query, { $set: updateSet }, { new: true })
       .lean();
 
+    if (updated && prevStatus !== normalizedStatus) {
+      if (normalizedStatus === 'CONFIRMED') {
+        actions.push(existingAwb ? `AWB ${existingAwb} active` : 'Confirmed by Admin — ready for AWB generation');
+      } else if (normalizedStatus === 'SHIPPED') {
+        if (existingAwb) actions.push(`AWB ${existingAwb} active`);
+        const emailed = await this.sendOrderStatusEmail(updated, 'SHIPPED');
+        actions.push(emailed ? 'Dispatch email sent' : 'Dispatch status saved');
+      } else if (normalizedStatus === 'DELIVERED') {
+        const emailed = await this.sendOrderStatusEmail(updated, 'DELIVERED');
+        actions.push(emailed ? 'Delivery email sent' : 'Marked Delivered');
+      } else if (normalizedStatus === 'CANCELLED') {
+        const emailed = await this.sendOrderStatusEmail(updated, 'CANCELLED');
+        if (emailed) actions.push('Cancellation email sent');
+      }
+    }
+
     const actionMessage =
       actions.length > 0
         ? `Order ${existing.orderNumber || idOrNumber} -> ${normalizedStatus.replace(/_/g, ' ')} (${actions.join(' • ')})`
@@ -733,16 +817,6 @@ export class OrdersService implements OnModuleInit {
         id: (updated as any)._id?.toString() || (updated as any).orderNumber,
         actionMessage,
       };
-    }
-
-    // Fallback: update memory store
-    const local = this.ordersStore.get(idOrNumber);
-    if (local) {
-      local.orderStatus = normalizedStatus as any;
-      if (existing.awbNumber) local.awbNumber = existing.awbNumber;
-      if (existing.trackingUrl) local.trackingUrl = existing.trackingUrl;
-      this.ordersStore.set(idOrNumber, local);
-      return { ...local, actionMessage };
     }
 
     throw new NotFoundException(`Order not found: ${idOrNumber}`);
@@ -886,30 +960,41 @@ export class OrdersService implements OnModuleInit {
     }
 
     const addr = String(existing.customer?.address || '').trim();
+    const city = String(existing.customer?.city || '').trim();
+    const state = String(existing.customer?.state || '').trim();
     const pin = String(existing.customer?.pincode || '').trim();
+    const phoneDigits = String(existing.customer?.phone || '').replace(/\D/g, '');
     if (
       existing.needsAddressConfirmation ||
       !addr ||
       addr === 'Address Missing - Confirm with Customer' ||
+      city.length < 2 ||
+      state.length < 2 ||
+      phoneDigits.length < 10 ||
       !/^\d{6}$/.test(pin)
     ) {
       throw new BadRequestException(
-        'Order is missing a verified shipping address or 6-digit pincode. Please confirm customer shipping details before generating an AWB.',
+        'Order is missing complete shipping address, city, state, phone, or 6-digit pincode. Please confirm customer shipping details before generating an AWB.',
       );
     }
 
     const orderNumber = existing.orderNumber || idOrNumber;
     const isCod = (existing.paymentMethod || '').toLowerCase().includes('cod');
+    if (!isCod && String(existing.paymentStatus || '').toUpperCase() !== 'PAID') {
+      throw new BadRequestException(
+        'Prepaid order payment has not been confirmed as PAID yet. Cannot generate an AWB.',
+      );
+    }
 
     const shipRes = await this.shippingService.createShipment(
       {
         orderNumber,
         customerName: existing.customer?.name || 'Patron',
-        address: existing.customer?.address || 'Customer Delivery Address',
-        pincode: existing.customer?.pincode || '400001',
-        city: existing.customer?.city || 'India',
-        state: existing.customer?.state || 'India',
-        phone: existing.customer?.phone || '9811022334',
+        address: addr,
+        pincode: pin,
+        city,
+        state,
+        phone: phoneDigits.slice(-10),
         totalAmount: existing.total || 0,
         paymentMode: isCod ? 'COD' : 'Prepaid',
         codAmount: isCod ? existing.total || 0 : 0,
@@ -946,7 +1031,7 @@ export class OrdersService implements OnModuleInit {
       }
 
       if (!shipRes.alreadyExists) {
-        this.sendOrderStatusEmail(targetOrder, 'SHIPPED').catch(() => false);
+        await this.sendOrderStatusEmail(targetOrder, 'SHIPPED').catch(() => false);
       }
 
       return {

@@ -3,9 +3,9 @@ const fs = require('fs');
 const path = require('path');
 
 cloudinary.config({
-  cloud_name: 'dqddawu42',
-  api_key: '588757514664146',
-  api_secret: 'zGJ3E4-oukgesomhK-Aoa55Gp6E',
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
   secure: true,
 });
 

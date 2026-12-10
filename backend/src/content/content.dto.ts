@@ -1,312 +1,512 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
 export class BannerSlideDto {
   @ApiPropertyOptional({ example: 'slide-1' })
+  @IsOptional()
+  @IsString()
   id?: string;
 
   @ApiPropertyOptional({ example: 'OFFICIAL SENSEIN® PARIS' })
+  @IsOptional()
+  @IsString()
   badge?: string;
 
   @ApiPropertyOptional({ example: 'SALON LUXURY RE-ENGINEERED' })
+  @IsOptional()
+  @IsString()
   title?: string;
 
-  @ApiPropertyOptional({
-    example:
-      'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.',
-  })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   subtitle?: string;
 
   @ApiPropertyOptional({ example: 'EXPLORE COLLECTION' })
+  @IsOptional()
+  @IsString()
   ctaText?: string;
 
   @ApiPropertyOptional({ example: '/shop' })
+  @IsOptional()
+  @IsString()
   ctaLink?: string;
 
-  @ApiPropertyOptional({
-    example:
-      'https://res.cloudinary.com/dqddawu42/image/upload/v1789820352/sensein/hero/sensein-perfume-bottle.jpg',
-  })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   imageUrl?: string;
 
   @ApiPropertyOptional({ example: 40 })
+  @IsOptional()
+  @IsNumber()
   overlayDarkness?: number;
 
   @ApiPropertyOptional({ example: 'center' })
+  @IsOptional()
+  @IsString()
   textAlign?: string;
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   showContent?: boolean;
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   showCta?: boolean;
 
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
 }
 
 export class UpdateBannerDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  key?: string;
+
   @ApiPropertyOptional({ example: 'OFFICIAL SENSEIN® PARIS' })
+  @IsOptional()
+  @IsString()
   badge?: string;
 
   @ApiPropertyOptional({ example: 'SALON LUXURY RE-ENGINEERED' })
+  @IsOptional()
+  @IsString()
   title?: string;
 
-  @ApiPropertyOptional({
-    example:
-      'High-performance botanical formulas crafted with clean ingredients for Indian hair textures.',
-  })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   subtitle?: string;
 
   @ApiPropertyOptional({ example: 'EXPLORE COLLECTION' })
+  @IsOptional()
+  @IsString()
   ctaText?: string;
 
   @ApiPropertyOptional({ example: '/shop' })
+  @IsOptional()
+  @IsString()
   ctaLink?: string;
 
-  @ApiPropertyOptional({
-    example:
-      'https://res.cloudinary.com/dqddawu42/image/upload/v1789820352/sensein/hero/sensein-perfume-bottle.jpg',
-  })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   imageUrl?: string;
 
   @ApiPropertyOptional({ example: 40 })
+  @IsOptional()
+  @IsNumber()
   overlayDarkness?: number;
 
   @ApiPropertyOptional({ example: 'center' })
+  @IsOptional()
+  @IsString()
   textAlign?: string;
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   showContent?: boolean;
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   showCta?: boolean;
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   showArc?: boolean;
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
 
   @ApiPropertyOptional({ type: [BannerSlideDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BannerSlideDto)
   slides?: BannerSlideDto[];
 
   @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
   autoplay?: boolean;
 
   @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsNumber()
   autoplayIntervalSeconds?: number;
 }
 
 export class UpdatePrivilegeBannerDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  key?: string;
+
   @ApiPropertyOptional({ example: 'Privilege Unlocks' })
+  @IsOptional()
+  @IsString()
   badge?: string;
 
   @ApiProperty({ example: 'Luxury Tier Gifts with Every Order' })
-  title: string;
+  @IsOptional()
+  @IsString()
+  title?: string;
 
-  @ApiProperty({
-    example:
-      'Unlock complimentary deluxe samples at ₹999, our Rosewood & Velvet Travel Pouch at ₹1,999, and a Full-Size French Plum Elixir (₹1,499 value) at ₹2,999.',
-  })
-  subtitle: string;
+  @ApiProperty()
+  @IsOptional()
+  @IsString()
+  subtitle?: string;
 
   @ApiPropertyOptional({ example: 'Start Curating Your Bag' })
+  @IsOptional()
+  @IsString()
   ctaText?: string;
 
   @ApiPropertyOptional({ example: '/shop' })
+  @IsOptional()
+  @IsString()
   ctaLink?: string;
 
   @ApiPropertyOptional({ example: '#5A3859' })
+  @IsOptional()
+  @IsString()
   backgroundColor?: string;
 
   @ApiPropertyOptional({ example: '#FFFFFF' })
+  @IsOptional()
+  @IsString()
   textColor?: string;
 
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
 }
 
 export class ShowcaseCardDto {
   @ApiProperty({ example: 'card-1' })
-  id: string;
+  @IsOptional()
+  @IsString()
+  id?: string;
 
   @ApiPropertyOptional({ example: 'image', enum: ['image', 'video'] })
+  @IsOptional()
+  @IsString()
   mediaType?: string;
 
-  @ApiPropertyOptional({ example: 'https://res.cloudinary.com/.../video.mp4' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   videoUrl?: string;
 
-  @ApiPropertyOptional({ example: 'https://res.cloudinary.com/...' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   mediaUrl?: string;
 
-  @ApiPropertyOptional({ example: 'hair-wax' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   productId?: string;
 
-  @ApiPropertyOptional({ example: 'hair-wax' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   productSlug?: string;
 
-  @ApiPropertyOptional({ example: 'HAIR WAX • SHINE FINISH' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   tag?: string;
 
-  @ApiPropertyOptional({ example: 4.9 })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
   rating?: number;
 
-  @ApiPropertyOptional({ example: 'SENSEIN® Hair Wax (100g Jar)' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   name?: string;
 
-  @ApiPropertyOptional({ example: 0 })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
   price?: number;
 
-  @ApiPropertyOptional({ example: 0 })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
   mrp?: number;
 
-  @ApiPropertyOptional({ example: 'https://res.cloudinary.com/...' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   image?: string;
 
-  @ApiPropertyOptional({ example: '/shop' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   href?: string;
 }
 
 export class UpdateShowcaseDto {
-  @ApiPropertyOptional({ example: 'REAL PEOPLE REAL RESULTS' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  key?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   badge?: string;
 
-  @ApiPropertyOptional({ example: 'REAL PEOPLE. REAL RESULTS.' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   title?: string;
 
-  @ApiPropertyOptional({
-    example: 'Experience salon-grade transformations verified by clinical hair specialists.',
-  })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   subtitle?: string;
 
-  @ApiPropertyOptional({ example: 'single-product' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   mode?: string;
 
-  @ApiPropertyOptional({ example: 'hair-wax' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   selectedProductId?: string;
 
   @ApiProperty({ type: [ShowcaseCardDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ShowcaseCardDto)
   cards: ShowcaseCardDto[];
 
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   autoRotate?: boolean;
 
-  @ApiPropertyOptional({ example: 2000 })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
   rotationIntervalMs?: number;
 }
 
 export class BeforeAfterItemDto {
   @ApiProperty({ example: 'frizz-defense' })
+  @IsString()
   id: string;
 
-  @ApiProperty({ example: 'https://res.cloudinary.com/.../before.jpg' })
+  @ApiProperty()
+  @IsString()
   beforeImage: string;
 
-  @ApiProperty({ example: 'https://res.cloudinary.com/.../after.jpg' })
+  @ApiProperty()
+  @IsString()
   afterImage: string;
 
   @ApiPropertyOptional({ example: 50 })
+  @IsOptional()
+  @IsNumber()
   initialPos?: number;
 }
 
 export class UpdateBeforeAfterDto {
-  @ApiPropertyOptional({ example: "DIGITS DON'T LIE" })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  key?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   title?: string;
 
-  @ApiPropertyOptional({ example: '15k+' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   stat1Value?: string;
 
-  @ApiPropertyOptional({ example: 'Happy Customers' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   stat1Label?: string;
 
-  @ApiPropertyOptional({ example: '20k+' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   stat2Value?: string;
 
-  @ApiPropertyOptional({ example: 'Products Delivered' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   stat2Label?: string;
 
-  @ApiPropertyOptional({ example: '100%' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   stat3Value?: string;
 
-  @ApiPropertyOptional({ example: 'Quality Assured' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   stat3Label?: string;
 
-  @ApiPropertyOptional({ example: '*based on Independent Clinical Studies, 2026' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   disclaimer?: string;
 
   @ApiProperty({ type: [BeforeAfterItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BeforeAfterItemDto)
   items: BeforeAfterItemDto[];
 
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
 }
 
 export class AnnouncementItemDto {
   @ApiProperty({ example: 'ticker-1' })
+  @IsString()
   id: string;
 
-  @ApiProperty({ example: '⚡ USE CODE: LUXE10 FOR EXTRA PRIVILEGE DISCOUNT' })
+  @ApiProperty()
+  @IsString()
+  @MaxLength(300)
   text: string;
 
-  @ApiPropertyOptional({ example: false })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   isTag?: boolean;
 
-  @ApiPropertyOptional({ example: '' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
   link?: string;
 }
 
 export class UpdateAnnouncementDto {
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  key?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
 
-  @ApiPropertyOptional({ example: 30 })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
   speedSeconds?: number;
 
-  @ApiPropertyOptional({ example: '✦' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   separator?: string;
 
-  @ApiPropertyOptional({ example: '#432542' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   backgroundColor?: string;
 
-  @ApiPropertyOptional({ example: '#FFFFFF' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   textColor?: string;
 
   @ApiProperty({ type: [AnnouncementItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AnnouncementItemDto)
   items: AnnouncementItemDto[];
 }
 
 export class CartMilestoneTierDto {
   @ApiProperty({ example: 'tier-1' })
+  @IsString()
   id: string;
 
   @ApiProperty({ example: 999 })
+  @IsNumber()
   threshold: number;
 
   @ApiProperty({ example: 1 })
+  @IsNumber()
   itemsRequired: number;
 
-  @ApiProperty({ example: '1 Product' })
-  subtitle: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  subtitle?: string;
 
-  @ApiProperty({ example: 'Sample Vial' })
-  cardLabel: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  cardLabel?: string;
 
-  @ApiProperty({ example: 'Complimentary Botanical Sample Vial (15ml)' })
+  @ApiProperty()
+  @IsString()
   reward: string;
 
-  @ApiProperty({ example: 299 })
-  rewardValue: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  rewardValue?: number;
 }
 
 export class UpdateCartMilestonesDto {
-  @ApiPropertyOptional({ example: 'Complimentary Gifts Included:' })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  key?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   title?: string;
 
-  @ApiPropertyOptional({ example: true })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   isActive?: boolean;
 
   @ApiProperty({ type: [CartMilestoneTierDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CartMilestoneTierDto)
   tiers: CartMilestoneTierDto[];
 }
-
-

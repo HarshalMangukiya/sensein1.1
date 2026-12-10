@@ -1,7 +1,10 @@
 import {
   Injectable,
   UnauthorizedException,
+  HttpException,
+  HttpStatus,
   Logger,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -9,14 +12,19 @@ import { User, UserDocument } from './user.schema';
 import { RedisService } from '../redis/redis.service';
 import { MailService } from '../mail/mail.service';
 import * as crypto from 'crypto';
-import * as jwt from 'jsonwebtoken';
+import { getJwtSecret, signJwt } from './jwt.util';
+
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_RESEND_COOLDOWN_MS = 30_000;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
-  private readonly jwtSecret = process.env.JWT_SECRET || 'sensein_luxury_secret_key_2026_paris';
   private usersStore = new Map<string, any>();
-  private localOtpStore = new Map<string, { otp: string; expiresAt: number }>();
+  private localOtpStore = new Map<
+    string,
+    { otpHash: string; expiresAt: number; attempts: number; lastSentAt: number }
+  >();
 
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
@@ -24,13 +32,66 @@ export class AuthService {
     private readonly mailService: MailService,
   ) {}
 
+  async onModuleInit() {
+    try {
+      const otpCol = this.userModel.db.collection('otp_codes');
+      await otpCol.createIndex({ email: 1 }, { unique: true });
+      await otpCol.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    } catch (err: any) {
+      this.logger.warn(`Could not ensure otp_codes TTL index: ${err?.message}`);
+    }
+  }
+
+  private hashOtp(email: string, otp: string): string {
+    return crypto
+      .createHmac('sha256', getJwtSecret())
+      .update(`${email.toLowerCase().trim()}:${otp.trim()}`)
+      .digest('hex');
+  }
+
+  private timingSafeHexEqual(a: string, b: string): boolean {
+    if (!a || !b || a.length !== b.length) return false;
+    try {
+      return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+    } catch {
+      return false;
+    }
+  }
+
+  private timingSafeStringEqual(a: string, b: string): boolean {
+    const hashA = crypto.createHash('sha256').update(a).digest();
+    const hashB = crypto.createHash('sha256').update(b).digest();
+    return crypto.timingSafeEqual(hashA, hashB);
+  }
+
   async checkSmtpHealth() {
-    return this.mailService.verifyTransports();
+    const status = await this.mailService.verifyTransports();
+    if (status && typeof status === 'object' && 'user' in status && (status as any).user) {
+      const rawUser = String((status as any).user);
+      const [localPart, domain] = rawUser.split('@');
+      const masked = domain ? `${(localPart || '').slice(0, 2)}***@${domain}` : '***';
+      return { ...status, user: masked };
+    }
+    return status;
   }
 
   async sendOtp(email: string): Promise<{ success: boolean; message: string; expiresInSeconds: number }> {
     const normalizedEmail = email.toLowerCase().trim();
+    const cooldownKey = `otp:cooldown:${normalizedEmail}`;
+    const inCooldownRedis = await this.redisService.get(cooldownKey).catch(() => null);
+    const localExisting = this.localOtpStore.get(normalizedEmail);
+    if (
+      inCooldownRedis ||
+      (localExisting && Date.now() - localExisting.lastSentAt < OTP_RESEND_COOLDOWN_MS)
+    ) {
+      throw new HttpException(
+        'Please wait 30 seconds before requesting another verification code.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const otp = crypto.randomInt(100000, 1000000).toString();
+    const otpHash = this.hashOtp(normalizedEmail, otp);
     const ttl = 300; // 5 minutes standard validity
     const expiresAt = new Date(Date.now() + ttl * 1000);
 
@@ -80,7 +141,7 @@ export class AuthService {
       },
     });
 
-    // Persist OTP across MongoDB Atlas (serverless multi-instance consistent), Redis, and memory
+    // Persist hashed OTP across MongoDB Atlas (serverless multi-instance consistent), Redis, and bounded memory
     try {
       const otpCol = this.userModel.db.collection('otp_codes');
       await otpCol.updateOne(
@@ -88,10 +149,13 @@ export class AuthService {
         {
           $set: {
             email: normalizedEmail,
-            otp,
+            otpHash,
+            attempts: 0,
             expiresAt,
+            lastSentAt: new Date(),
             createdAt: new Date(),
           },
+          $unset: { otp: '' },
         },
         { upsert: true },
       );
@@ -99,10 +163,18 @@ export class AuthService {
       this.logger.warn(`Could not persist OTP to MongoDB otp_codes: ${err.message}`);
     }
 
-    await this.redisService.set(`otp:${normalizedEmail}`, otp, ttl);
+    await this.redisService.set(`otp:hash:${normalizedEmail}`, otpHash, ttl);
+    await this.redisService.set(`otp:attempts:${normalizedEmail}`, '0', ttl);
+    await this.redisService.set(cooldownKey, '1', Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000));
+
+    if (this.localOtpStore.size > 2000) {
+      this.localOtpStore.clear();
+    }
     this.localOtpStore.set(normalizedEmail, {
-      otp,
+      otpHash,
       expiresAt: expiresAt.getTime(),
+      attempts: 0,
+      lastSentAt: Date.now(),
     });
 
     this.logger.log(`Live 6-digit OTP email dispatched to: ${normalizedEmail}`);
@@ -117,22 +189,24 @@ export class AuthService {
   async verifyOtp(email: string, otp: string): Promise<{ success: boolean; token: string; user: any }> {
     const normalizedEmail = email.toLowerCase().trim();
     const cleanOtp = (otp || '').trim();
+    const otpCol = this.userModel.db.collection('otp_codes');
 
-    let storedOtp = await this.redisService.get(`otp:${normalizedEmail}`);
+    let storedHash = await this.redisService.get(`otp:hash:${normalizedEmail}`);
+    let attemptCount = Number((await this.redisService.get(`otp:attempts:${normalizedEmail}`)) || '0') || 0;
 
-    if (!storedOtp) {
+    if (!storedHash) {
       try {
-        const otpDoc = await this.userModel.db
-          .collection('otp_codes')
-          .findOne({ email: normalizedEmail });
-        if (otpDoc && otpDoc.otp && otpDoc.expiresAt) {
+        const otpDoc = await otpCol.findOne({ email: normalizedEmail });
+        if (otpDoc && otpDoc.expiresAt) {
           if (Date.now() <= new Date(otpDoc.expiresAt).getTime()) {
-            storedOtp = String(otpDoc.otp);
+            storedHash = otpDoc.otpHash
+              ? String(otpDoc.otpHash)
+              : otpDoc.otp
+              ? this.hashOtp(normalizedEmail, String(otpDoc.otp))
+              : null;
+            attemptCount = Number(otpDoc.attempts || 0);
           } else {
-            await this.userModel.db
-              .collection('otp_codes')
-              .deleteOne({ email: normalizedEmail })
-              .catch(() => undefined);
+            await otpCol.deleteOne({ email: normalizedEmail }).catch(() => undefined);
           }
         }
       } catch (err: any) {
@@ -140,28 +214,52 @@ export class AuthService {
       }
     }
 
-    if (!storedOtp && this.localOtpStore.has(normalizedEmail)) {
+    if (!storedHash && this.localOtpStore.has(normalizedEmail)) {
       const item = this.localOtpStore.get(normalizedEmail)!;
       if (Date.now() <= item.expiresAt) {
-        storedOtp = item.otp;
+        storedHash = item.otpHash;
+        attemptCount = Math.max(attemptCount, item.attempts);
       } else {
         this.localOtpStore.delete(normalizedEmail);
       }
     }
 
-    if (!storedOtp) {
+    if (!storedHash) {
       throw new UnauthorizedException('Verification code has expired or was not requested. Please request a new code.');
     }
 
-    if (storedOtp !== cleanOtp) {
+    if (attemptCount >= MAX_OTP_ATTEMPTS) {
+      await this.redisService.del(`otp:hash:${normalizedEmail}`);
+      await this.redisService.del(`otp:attempts:${normalizedEmail}`);
+      this.localOtpStore.delete(normalizedEmail);
+      await otpCol.deleteOne({ email: normalizedEmail }).catch(() => undefined);
+      throw new UnauthorizedException('Too many incorrect verification attempts. Please request a new code.');
+    }
+
+    const candidateHash = this.hashOtp(normalizedEmail, cleanOtp);
+    if (!this.timingSafeHexEqual(storedHash, candidateHash)) {
+      const nextAttempts = attemptCount + 1;
+      await this.redisService.set(`otp:attempts:${normalizedEmail}`, String(nextAttempts), 300);
+      const localItem = this.localOtpStore.get(normalizedEmail);
+      if (localItem) localItem.attempts = nextAttempts;
+      await otpCol.updateOne({ email: normalizedEmail }, { $inc: { attempts: 1 } }).catch(() => undefined);
+
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        await this.redisService.del(`otp:hash:${normalizedEmail}`);
+        this.localOtpStore.delete(normalizedEmail);
+        await otpCol.deleteOne({ email: normalizedEmail }).catch(() => undefined);
+        throw new UnauthorizedException('Too many incorrect verification attempts. Please request a new code.');
+      }
+
       throw new UnauthorizedException('Invalid 6-digit verification code. Please check your email and try again.');
     }
 
     // Clean up consumed OTP across all stores
-    await this.redisService.del(`otp:${normalizedEmail}`);
+    await this.redisService.del(`otp:hash:${normalizedEmail}`);
+    await this.redisService.del(`otp:attempts:${normalizedEmail}`);
     this.localOtpStore.delete(normalizedEmail);
     try {
-      await this.userModel.db.collection('otp_codes').deleteOne({ email: normalizedEmail });
+      await otpCol.deleteOne({ email: normalizedEmail });
     } catch {
       // Ignore cleanup error
     }
@@ -188,18 +286,21 @@ export class AuthService {
         const rawName = normalizedEmail.split('@')[0].replace(/[^a-zA-Z]/g, ' ').trim();
         const name = (rawName.charAt(0).toUpperCase() + rawName.slice(1)) || 'Patron';
         user = {
-          id: 'usr_' + Math.random().toString(36).substring(2, 10),
+          id: 'usr_' + crypto.randomUUID().slice(0, 12),
           email: normalizedEmail,
           name,
           role: 'customer',
         };
+        if (this.usersStore.size > 2000) {
+          this.usersStore.clear();
+        }
         this.usersStore.set(normalizedEmail, user);
       }
     }
 
     const userId = user._id ? user._id.toString() : user.id;
     const payload = { sub: userId, email: user.email, role: user.role };
-    const token = jwt.sign(payload, this.jwtSecret, { expiresIn: '7d' });
+    const token = signJwt(payload, '7d');
 
     return {
       success: true,
@@ -216,65 +317,44 @@ export class AuthService {
   }
 
   async adminLogin(email: string, pass: string): Promise<{ success: boolean; token: string; access_token?: string; user: any }> {
-    let cleanEmail = (email || '').trim().toLowerCase();
+    const cleanIdentifier = (email || '').trim().toLowerCase();
     const cleanPass = (pass || '').trim();
 
-    if (cleanEmail === 'admin') {
-      cleanEmail = 'admin@sensein.com';
-    } else if (cleanEmail === 'director') {
-      cleanEmail = 'director@sensein.com';
+    const configuredAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const configuredAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+    const configuredAdminName =
+      (process.env.ADMIN_NAME || 'Executive Concierge & Director').trim();
+
+    if (!configuredAdminEmail || !configuredAdminPass) {
+      this.logger.error(
+        'Admin login attempted while ADMIN_EMAIL or ADMIN_PASSWORD environment variable is unset.',
+      );
+      throw new UnauthorizedException(
+        'Executive login is not configured on the server. Set ADMIN_EMAIL and ADMIN_PASSWORD.',
+      );
     }
 
-    const envAdminEmail = (process.env.ADMIN_EMAIL || 'admin@sensein.com').toLowerCase().trim();
-    const envAdminPass = (process.env.ADMIN_PASSWORD || 'sensein2026').trim();
+    const emailMatches =
+      this.timingSafeStringEqual(cleanIdentifier, configuredAdminEmail) ||
+      (cleanIdentifier === 'admin' && configuredAdminEmail.startsWith('admin@'));
+    const passMatches = this.timingSafeStringEqual(cleanPass, configuredAdminPass);
 
-    const VALID_ADMINS = [
-      {
-        email: envAdminEmail,
-        pass: envAdminPass,
-        name: 'Executive Concierge & Director',
-        role: 'Super Administrator',
-      },
-      {
-        email: 'admin@sensein.com',
-        pass: 'sensein2026',
-        name: 'Executive Concierge & Director',
-        role: 'Super Administrator',
-      },
-      {
-        email: 'admin@sensein.com',
-        pass: 'admin123',
-        name: 'Executive Concierge & Director',
-        role: 'Super Administrator',
-      },
-      {
-        email: 'director@sensein.com',
-        pass: 'sensein2026',
-        name: 'Alexander Sterling',
-        role: 'Executive Director',
-      },
-    ];
-
-    const match = VALID_ADMINS.find(
-      (a) => a.email.toLowerCase() === cleanEmail && a.pass === cleanPass,
-    );
-
-    if (!match) {
-      this.logger.warn(`Failed executive login attempt for: ${cleanEmail}`);
+    if (!cleanIdentifier || !cleanPass || !emailMatches || !passMatches) {
+      this.logger.warn(`Failed executive login attempt for: ${cleanIdentifier || 'empty'}`);
       throw new UnauthorizedException('Access Denied: Invalid admin username or password.');
     }
 
-    const adminId = 'adm_' + Math.random().toString(36).substring(2, 9);
+    const adminId = 'adm_' + crypto.randomUUID().slice(0, 12);
     const payload = {
       sub: adminId,
-      email: match.email,
-      name: match.name,
-      role: match.role,
+      email: configuredAdminEmail,
+      name: configuredAdminName,
+      role: 'Super Administrator',
     };
 
-    const token = jwt.sign(payload, this.jwtSecret, { expiresIn: '7d' });
+    const token = signJwt(payload, '8h');
 
-    this.logger.log(`Executive login successful: ${match.email} (${match.role})`);
+    this.logger.log(`Executive login successful: ${configuredAdminEmail} (Super Administrator)`);
 
     return {
       success: true,
@@ -282,9 +362,9 @@ export class AuthService {
       access_token: token,
       user: {
         id: adminId,
-        name: match.name,
-        email: match.email,
-        role: match.role,
+        name: configuredAdminName,
+        email: configuredAdminEmail,
+        role: 'Super Administrator',
         lastLogin: new Date().toLocaleTimeString('en-IN', {
           hour: '2-digit',
           minute: '2-digit',

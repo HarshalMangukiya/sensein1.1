@@ -18,6 +18,7 @@ import {
   ValidateCouponDto,
 } from './coupons.dto';
 import { AdminGuard } from '../auth/admin.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 
 @ApiTags('Coupons & Promotions')
 @Controller(['coupons', 'api/coupons'])
@@ -37,6 +38,8 @@ export class CouponsController {
   }
 
   @Post('validate')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(30, 300, 'coupon_validate')
   @ApiOperation({ summary: 'Validate coupon code against cart subtotal (Storefront / Checkout)' })
   @ApiResponse({ status: 200, description: 'Coupon is valid, returns calculated discount' })
   @ApiResponse({ status: 400, description: 'Coupon is invalid, paused, expired or does not meet threshold' })

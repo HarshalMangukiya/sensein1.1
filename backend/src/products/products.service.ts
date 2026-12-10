@@ -1,6 +1,7 @@
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
   InternalServerErrorException,
   OnModuleInit,
   Logger,
@@ -2841,7 +2842,11 @@ export class ProductsService implements OnModuleInit {
         throw new NotFoundException(`Product not found for stock update: ${id}`);
       }
       const currentStock = typeof (existing as any).stock === 'number' ? (existing as any).stock : 50;
-      const nextStock = Math.max(0, currentStock + Number(delta || 0));
+      const numericDelta = Number(delta);
+      if (!Number.isFinite(numericDelta) || !Number.isInteger(numericDelta)) {
+        throw new BadRequestException('Stock delta must be an integer.');
+      }
+      const nextStock = Math.max(0, currentStock + numericDelta);
       const nextInStock = nextStock > 0;
 
       const updateFields: Record<string, any> = {
@@ -2861,30 +2866,27 @@ export class ProductsService implements OnModuleInit {
 
       return this.normalizeProduct(updated);
     } catch (err: any) {
-      if (err instanceof NotFoundException) throw err;
+      if (err instanceof NotFoundException || err instanceof BadRequestException) throw err;
       this.logger.error(`MongoDB stock update failed: ${err.message}`);
       throw new InternalServerErrorException(`Failed to update stock in database: ${err.message}`);
     }
   }
 
   async delete(id: string): Promise<any> {
-    const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
-    const query: any = { $or: [{ id }, { slug: id }] };
-    if (isObjectId) query.$or.push({ _id: id });
+    const cleanId = this.safeDecodeIdentifier(id);
+    const isObjectId = /^[0-9a-fA-F]{24}$/.test(cleanId);
+    const query: any = { $or: [{ id: cleanId }, { slug: cleanId }] };
+    if (isObjectId) query.$or.push({ _id: cleanId });
 
     try {
       const existing: any = await this.productModel.findOne(query).lean();
       if (!existing) {
-        return { success: true, deleted: false, deletedCount: 0, id };
+        return { success: true, deleted: false, deletedCount: 0, id: cleanId };
       }
 
-      const deleteConditions: any[] = [{ _id: existing._id }, { id }];
-      if (existing.id) deleteConditions.push({ id: existing.id });
-      if (existing.slug) deleteConditions.push({ slug: existing.slug });
-
-      const res = await this.productModel.deleteMany({ $or: deleteConditions });
-      this.logger.log(`Permanently deleted product "${existing.name || id}" from MongoDB (count: ${res.deletedCount}).`);
-      return { success: true, deleted: res.deletedCount > 0, deletedCount: res.deletedCount, id };
+      const res = await this.productModel.deleteOne({ _id: existing._id });
+      this.logger.log(`Permanently deleted product "${existing.name || cleanId}" from MongoDB (count: ${res.deletedCount}).`);
+      return { success: true, deleted: res.deletedCount > 0, deletedCount: res.deletedCount, id: cleanId };
     } catch (err: any) {
       this.logger.error(`MongoDB product delete failed: ${err.message}`);
       throw new InternalServerErrorException(`Failed to delete product from database: ${err.message}`);

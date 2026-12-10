@@ -5,8 +5,8 @@ import { AuthService } from './auth.service';
 import { User, UserSchema } from './user.schema';
 import { RedisModule } from '../redis/redis.module';
 import { CloudinaryModule } from '../cloudinary/cloudinary.module';
-
 import { AdminGuard } from './admin.guard';
+import { UserGuard } from './user.guard';
 
 @Module({
   imports: [
@@ -15,7 +15,7 @@ import { AdminGuard } from './admin.guard';
     CloudinaryModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, AdminGuard],
-  exports: [AuthService, AdminGuard],
+  providers: [AuthService, AdminGuard, UserGuard],
+  exports: [AuthService, AdminGuard, UserGuard],
 })
 export class AuthModule {}

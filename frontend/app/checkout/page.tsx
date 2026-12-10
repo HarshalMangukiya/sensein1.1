@@ -27,9 +27,9 @@ import {
   checkPincodeServiceability,
   createCashfreeOrder,
   verifyCashfreePayment,
-  placeOrder,
   fetchProducts,
 } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitize-url';
 
 declare global {
   interface Window {
@@ -42,19 +42,30 @@ function loadCashfreeScript(): Promise<boolean> {
     if (typeof window !== 'undefined' && typeof window.Cashfree === 'function') {
       return resolve(true);
     }
-    const existing = document.getElementById('cashfree-checkout-script');
+    const existing = document.getElementById('cashfree-checkout-script') as HTMLScriptElement | null;
     if (existing) {
       if (typeof window.Cashfree === 'function') return resolve(true);
-      existing.addEventListener('load', () => resolve(true));
-      existing.addEventListener('error', () => resolve(false));
-      return;
+      existing.remove();
     }
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 10000);
     const script = document.createElement('script');
     script.id = 'cashfree-checkout-script';
     script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
     script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    script.onload = () => {
+      clearTimeout(timer);
+      finish(typeof window.Cashfree === 'function');
+    };
+    script.onerror = () => {
+      clearTimeout(timer);
+      finish(false);
+    };
     document.body.appendChild(script);
   });
 }
@@ -171,40 +182,23 @@ export default function CheckoutPage() {
           orderDraft: matchingDraft || undefined,
         });
 
-        let orderRecord = verified?.order;
-        if (!orderRecord || (orderRecord.needsAddressConfirmation && matchingDraft)) {
-          if (matchingDraft) {
-            orderRecord = await placeOrder({
-              customer: matchingDraft.customer,
-              items: matchingDraft.items,
-              subtotal: matchingDraft.subtotal,
-              discount: matchingDraft.discount,
-              couponCode: matchingDraft.couponCode,
-              shippingFee: matchingDraft.shippingFee,
-              total: matchingDraft.total,
-              paymentMethod: 'cashfree',
-              paymentStatus: 'PAID',
-              cashfreeOrderId: verified.orderId || cfOrderId,
-              cashfreePaymentId: verified.paymentId,
-              freeGifts: matchingDraft.freeGifts || [],
-            });
-          }
-        }
-
+        const orderRecord = verified?.order;
         if (orderRecord) {
           clearStoredDraft();
           setOrderConfirmed(orderRecord);
           clearCart();
+          window.history.replaceState({}, '', '/checkout');
         } else {
-          alert(
-            `Payment verified (Cashfree Order: ${cfOrderId}), but order confirmation details could not load yet. Please check My Orders or contact support.`,
+          setCheckoutError(
+            `Payment verified (Cashfree Order: ${cfOrderId}), but confirmation details are still syncing. Please check My Orders.`,
           );
         }
       } catch (err: any) {
         console.error('Cashfree redirect verification error:', err);
-        alert(err?.message || 'Payment could not be verified. Please contact support if amount was debited.');
+        setCheckoutError(
+          err?.message || 'Payment could not be verified yet. Refresh this page to retry verification.',
+        );
       } finally {
-        window.history.replaceState({}, '', '/checkout');
         setVerifyingReturn(false);
       }
     })();
@@ -221,12 +215,18 @@ export default function CheckoutPage() {
     setPincodeLoading(true);
     try {
       const res = await checkPincodeServiceability(code);
-      setFormData((prev) => ({
-        ...prev,
-        city: res.city.split('(')[0].trim(),
-        state: res.state,
-      }));
-    } catch (err) {
+      if (res && res.isServiceable === false) {
+        setCheckoutError(`Delivery is currently unavailable for PIN code ${code}.`);
+        return;
+      }
+      if (res?.city || res?.state) {
+        setFormData((prev) => ({
+          ...prev,
+          ...(res.city ? { city: res.city.split('(')[0].trim() } : {}),
+          ...(res.state ? { state: res.state } : {}),
+        }));
+      }
+    } catch {
       // Keep existing city/state
     } finally {
       setPincodeLoading(false);
@@ -412,15 +412,11 @@ export default function CheckoutPage() {
           order_id: cfOrderIdToVerify,
           orderDraft,
         });
-        let orderRecord = verified?.order;
-        if (!orderRecord || orderRecord.needsAddressConfirmation) {
-          orderRecord = await placeOrder({
-            ...orderDraft,
-            paymentMethod: 'cashfree',
-            paymentStatus: 'PAID',
-            cashfreeOrderId: verified.orderId || cfOrderIdToVerify,
-            cashfreePaymentId: verified.paymentId,
-          });
+        const orderRecord = verified?.order;
+        if (!orderRecord) {
+          throw new Error(
+            'Payment received, but order synchronization is still completing. Please refresh your Orders page shortly or contact support.',
+          );
         }
         clearStoredDraft();
         setOrderConfirmed(orderRecord);
@@ -446,13 +442,14 @@ export default function CheckoutPage() {
 
       if (result?.paymentDetails) {
         await finalizePaidCheckout(orderRes.orderId);
+      } else if (result?.error?.code === 'payment_aborted') {
+        // Explicit user cancellation / modal dismissal
+        return;
       } else {
-        // Customer may have completed UPI 2FA on a retry after a prior dropped attempt or closed modal late;
-        // always check authoritative Cashfree status before treating checkout as unpaid.
         try {
           await finalizePaidCheckout(orderRes.orderId);
         } catch {
-          if (result?.error && result.error?.code !== 'payment_aborted') {
+          if (result?.error) {
             alert(result.error?.message || 'Payment could not be completed. Please try again.');
           }
         }
@@ -543,16 +540,21 @@ export default function CheckoutPage() {
           <div className="text-xs space-y-1">
             <div className="font-semibold text-charcoal">Delivery Address:</div>
             <p className="text-charcoal-muted">
-              {orderConfirmed.customer.name}, {orderConfirmed.customer.address}, {orderConfirmed.customer.city} - {orderConfirmed.customer.pincode}
+              {orderConfirmed.customer?.name || 'Patron'}
+              {orderConfirmed.customer?.address ? `, ${orderConfirmed.customer.address}` : ''}
+              {orderConfirmed.customer?.city ? `, ${orderConfirmed.customer.city}` : ''}
+              {orderConfirmed.customer?.pincode ? ` - ${orderConfirmed.customer.pincode}` : ''}
             </p>
-            <p className="text-charcoal-muted">Contact: {orderConfirmed.customer.phone} • Carrier: {orderConfirmed.carrier}</p>
+            <p className="text-charcoal-muted">
+              Contact: {orderConfirmed.customer?.phone || 'N/A'} • Carrier: {orderConfirmed.carrier || 'Delhivery Express Priority'}
+            </p>
           </div>
 
           <div className="pt-2 border-t border-border flex justify-between items-baseline">
             <span className="text-xs font-semibold text-charcoal">
               {isCod ? 'Payable on Delivery' : 'Total Amount Paid'}
             </span>
-            <span className="text-lg font-bold text-plum">₹{orderConfirmed.total.toLocaleString('en-IN')}</span>
+            <span className="text-lg font-bold text-plum">₹{Number(orderConfirmed.total || 0).toLocaleString('en-IN')}</span>
           </div>
         </div>
 
@@ -560,14 +562,14 @@ export default function CheckoutPage() {
           {trackingId ? (
             <>
               <Link
-                href={`/dashboard/orders?track=${encodeURIComponent(orderConfirmed.orderNumber)}`}
+                href={`/dashboard/orders?track=${encodeURIComponent(orderConfirmed.orderNumber || '')}`}
                 className="inline-flex items-center gap-2 px-7 py-3.5 bg-plum hover:bg-plum-dark text-white text-xs uppercase tracking-widest font-semibold rounded-sm transition"
               >
                 <Truck className="w-4 h-4" /> Track Order
               </Link>
               {courierTrackingUrl && (
                 <a
-                  href={courierTrackingUrl}
+                  href={sanitizeHref(courierTrackingUrl, '#')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-6 py-3.5 bg-white border border-plum text-plum hover:bg-plum/5 text-xs uppercase tracking-widest font-semibold rounded-sm transition"

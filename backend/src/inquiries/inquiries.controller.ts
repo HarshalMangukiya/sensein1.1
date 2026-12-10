@@ -1,14 +1,18 @@
-import { Controller, Post, Body, Get, Patch, Param } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Controller, Post, Body, Get, Patch, Param, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { InquiriesService } from './inquiries.service';
-import { CreateBulkInquiryDto } from './inquiries.dto';
+import { CreateBulkInquiryDto, UpdateInquiryStatusDto } from './inquiries.dto';
+import { AdminGuard } from '../auth/admin.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 
 @ApiTags('Corporate Inquiries')
-@Controller('inquiries')
+@Controller(['inquiries', 'api/inquiries'])
 export class InquiriesController {
   constructor(private readonly inquiriesService: InquiriesService) {}
 
   @Post('bulk')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(5, 900, 'inquiries_bulk_create')
   @ApiOperation({ summary: 'Submit corporate and wholesale partnership inquiry' })
   @ApiResponse({ status: 201, description: 'Inquiry received and saved to MongoDB' })
   async create(@Body() dto: CreateBulkInquiryDto) {
@@ -16,17 +20,21 @@ export class InquiriesController {
   }
 
   @Get('bulk')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'List all corporate wholesale inquiries from MongoDB (Admin)' })
   async findAll() {
     return this.inquiriesService.findAll();
   }
 
   @Patch('bulk/:idOrRef/status')
-  @ApiOperation({ summary: 'Update status of wholesale inquiry in MongoDB' })
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update status of wholesale inquiry in MongoDB (Admin)' })
   async updateStatus(
     @Param('idOrRef') idOrRef: string,
-    @Body('status') status: string,
+    @Body() dto: UpdateInquiryStatusDto,
   ) {
-    return this.inquiriesService.updateStatus(idOrRef, status);
+    return this.inquiriesService.updateStatus(idOrRef, dto.status);
   }
 }

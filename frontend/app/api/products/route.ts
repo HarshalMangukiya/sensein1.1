@@ -1,14 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
+import { getBackendBaseUrl, verifyAdminRequest } from '@/lib/server-api-auth';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-const BACKEND_URL = (
-  process.env.BACKEND_API_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:4000'
-).replace(/\/+$/, '');
 
 const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
@@ -16,25 +11,12 @@ const NO_STORE_HEADERS = {
   Expires: '0',
 };
 
-function forwardAuthHeaders(req: NextRequest): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  const auth = req.headers.get('authorization');
-  const secret = req.headers.get('x-auth-secret');
-  const email = req.headers.get('x-admin-email');
-  if (auth) headers['Authorization'] = auth;
-  if (secret) headers['x-auth-secret'] = secret;
-  if (email) headers['x-admin-email'] = email;
-  return headers;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const searchParams = new URLSearchParams(req.nextUrl.searchParams);
     searchParams.delete('_t');
     const qs = searchParams.toString();
-    const targetUrl = `${BACKEND_URL}/products${qs ? `?${qs}` : ''}`;
+    const targetUrl = `${getBackendBaseUrl()}/products${qs ? `?${qs}` : ''}`;
 
     const res = await fetch(targetUrl, {
       cache: 'no-store',
@@ -53,21 +35,27 @@ export async function GET(req: NextRequest) {
       status: res.status,
       headers: NO_STORE_HEADERS,
     });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { error: err?.message || 'Failed to connect to inventory backend' },
+      { error: 'Failed to connect to inventory backend' },
       { status: 503, headers: NO_STORE_HEADERS },
     );
   }
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
-    const res = await fetch(`${BACKEND_URL}/products`, {
+    const res = await fetch(`${getBackendBaseUrl()}/products`, {
       method: 'POST',
       cache: 'no-store',
-      headers: forwardAuthHeaders(req),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
       body: JSON.stringify(body),
     });
 
@@ -85,7 +73,7 @@ export async function POST(req: NextRequest) {
         revalidatePath('/shop');
         revalidatePath('/admin');
       } catch {
-        // Ignore revalidate errors in non-ISR contexts
+        // Ignore revalidate errors
       }
     }
 
@@ -93,9 +81,9 @@ export async function POST(req: NextRequest) {
       status: res.status,
       headers: NO_STORE_HEADERS,
     });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { error: err?.message || 'Failed to create product in inventory backend' },
+      { error: 'Failed to create product in inventory backend' },
       { status: 503, headers: NO_STORE_HEADERS },
     );
   }

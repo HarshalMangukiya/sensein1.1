@@ -113,22 +113,7 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
         const showcaseData = await fetchShowcaseConfig();
 
         if (showcaseData && Array.isArray(showcaseData.cards) && showcaseData.cards.length > 0) {
-          if (showcaseData.cards.length === 4) {
-            const fifthCard: ShowcaseCard = {
-              id: 'media-card-5',
-              mediaType: 'image',
-              image: 'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-              mediaUrl: 'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-            };
-            const updated = {
-              ...showcaseData,
-              cards: [...showcaseData.cards, fifthCard],
-            };
-            setConfig(updated);
-            updateShowcaseConfigApi(updated);
-          } else {
-            setConfig(showcaseData);
-          }
+          setConfig(showcaseData);
         }
       } catch (err) {
         console.error('Failed to load showcase studio data:', err);

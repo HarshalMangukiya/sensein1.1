@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { DEFAULT_CART_MILESTONES } from '@/lib/api';
-
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+import { getBackendBaseUrl, verifyAdminRequest } from '@/lib/server-api-auth';
 
 let cachedCartMilestones: any = null;
+let cachedAt = 0;
+const CACHE_TTL_MS = 30_000;
 
-export async function GET(req: NextRequest) {
-  if (cachedCartMilestones && Array.isArray(cachedCartMilestones.tiers) && cachedCartMilestones.tiers.length > 0) {
+export async function GET() {
+  if (
+    cachedCartMilestones &&
+    Date.now() - cachedAt < CACHE_TTL_MS &&
+    Array.isArray(cachedCartMilestones.tiers) &&
+    cachedCartMilestones.tiers.length > 0
+  ) {
     return NextResponse.json(cachedCartMilestones, {
       headers: {
-        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
       },
     });
   }
@@ -19,7 +25,7 @@ export async function GET(req: NextRequest) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-    const res = await fetch(`${API_BASE_URL}/content/cart-milestones`, {
+    const res = await fetch(`${getBackendBaseUrl()}/content/cart-milestones`, {
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -29,15 +35,16 @@ export async function GET(req: NextRequest) {
       const data = await res.json();
       if (data && Array.isArray(data.tiers) && data.tiers.length > 0) {
         cachedCartMilestones = data;
+        cachedAt = Date.now();
         return NextResponse.json(data, {
           headers: {
-            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+            'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
           },
         });
       }
     }
-  } catch (e) {
-    // Backend offline / timeout fallback
+  } catch {
+    // Fallback
   }
 
   if (cachedCartMilestones) {
@@ -48,38 +55,44 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
-    cachedCartMilestones = body;
+    const res = await fetch(`${getBackendBaseUrl()}/content/cart-milestones`, {
+      method: 'PUT',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify(body),
+    });
 
-    // Purge edge cache immediately
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return NextResponse.json(
+        { success: false, error: data?.message || 'Failed to update cart milestones' },
+        { status: res.status },
+      );
+    }
+
+    cachedCartMilestones = data;
+    cachedAt = Date.now();
     try {
       revalidatePath('/');
       revalidatePath('/checkout');
       revalidateTag('cart-milestones');
-    } catch (_) {}
-
-    const authHeader = req.headers.get('authorization') || '';
-    try {
-      const res = await fetch(`${API_BASE_URL}/content/cart-milestones`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authHeader ? { Authorization: authHeader } : {}),
-        },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        cachedCartMilestones = data;
-        return NextResponse.json(data);
-      }
-    } catch (e) {
-      // Backend offline fallback
+    } catch {
+      // Ignore
     }
 
-    return NextResponse.json(body);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json(data);
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Backend content service unreachable' },
+      { status: 503 },
+    );
   }
 }

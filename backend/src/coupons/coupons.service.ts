@@ -10,6 +10,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Coupon, CouponDocument, CouponStatus, DiscountType } from './coupon.schema';
 import { CreateCouponDto, UpdateCouponDto, ValidateCouponDto } from './coupons.dto';
+import { escapeRegex } from '../common/http-security';
 
 @Injectable()
 export class CouponsService implements OnModuleInit {
@@ -21,6 +22,9 @@ export class CouponsService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEEDS !== 'true') {
+      return;
+    }
     await this.seedDefaultCoupons();
   }
 
@@ -100,7 +104,7 @@ export class CouponsService implements OnModuleInit {
     }
 
     if (query?.search && query.search.trim()) {
-      const q = query.search.trim();
+      const q = escapeRegex(query.search.trim());
       filter.$or = [
         { code: { $regex: q, $options: 'i' } },
         { description: { $regex: q, $options: 'i' } },
@@ -127,6 +131,10 @@ export class CouponsService implements OnModuleInit {
   }
 
   async create(dto: CreateCouponDto): Promise<CouponDocument> {
+    if (dto.discountType === DiscountType.PERCENTAGE && Number(dto.discountValue) > 100) {
+      throw new BadRequestException('Percentage coupon discount cannot exceed 100%.');
+    }
+
     const cleanCode = dto.code.trim().toUpperCase();
     const existing = await this.couponModel.findOne({ code: cleanCode }).exec();
     if (existing) {
@@ -147,6 +155,12 @@ export class CouponsService implements OnModuleInit {
     const coupon = await this.couponModel.findById(id).exec();
     if (!coupon) {
       throw new NotFoundException(`Coupon with id '${id}' not found`);
+    }
+
+    const nextType = dto.discountType ?? coupon.discountType;
+    const nextValue = dto.discountValue ?? coupon.discountValue;
+    if (nextType === DiscountType.PERCENTAGE && Number(nextValue) > 100) {
+      throw new BadRequestException('Percentage coupon discount cannot exceed 100%.');
     }
 
     if (dto.code) {
@@ -230,7 +244,10 @@ export class CouponsService implements OnModuleInit {
       throw new BadRequestException(`Coupon code '${cleanCode}' has expired`);
     }
 
-    // Check date expiration if set
+    // Check validFrom & validUntil dates
+    if (coupon.validFrom && new Date() < new Date(coupon.validFrom)) {
+      throw new BadRequestException(`Coupon code '${cleanCode}' is not yet active`);
+    }
     if (coupon.validUntil && new Date() > new Date(coupon.validUntil)) {
       coupon.status = CouponStatus.EXPIRED;
       await coupon.save();
@@ -253,7 +270,8 @@ export class CouponsService implements OnModuleInit {
     // Calculate discount amount
     let discountAmount = 0;
     if (coupon.discountType === DiscountType.PERCENTAGE) {
-      discountAmount = Math.round((subtotal * coupon.discountValue) / 100);
+      const pct = Math.min(100, Math.max(0, Number(coupon.discountValue || 0)));
+      discountAmount = Math.round((subtotal * pct) / 100);
       if (coupon.maxDiscountAmount && coupon.maxDiscountAmount > 0) {
         discountAmount = Math.min(discountAmount, coupon.maxDiscountAmount);
       }

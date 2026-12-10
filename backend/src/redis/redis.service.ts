@@ -49,6 +49,15 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
 
     const expiry = ttlSeconds ? Date.now() + ttlSeconds * 1000 : Infinity;
+    if (this.inMemoryStore.size > 5000) {
+      const now = Date.now();
+      for (const [k, item] of this.inMemoryStore.entries()) {
+        if (now > item.expiry) this.inMemoryStore.delete(k);
+      }
+      if (this.inMemoryStore.size > 5000) {
+        this.inMemoryStore.clear();
+      }
+    }
     this.inMemoryStore.set(key, { value, expiry });
   }
 

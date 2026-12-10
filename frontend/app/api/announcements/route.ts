@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+import { getBackendBaseUrl, verifyAdminRequest } from '@/lib/server-api-auth';
 
 const DEFAULT_ANNOUNCEMENT_DATA = {
   key: 'announcement-bar',
@@ -14,26 +13,32 @@ const DEFAULT_ANNOUNCEMENT_DATA = {
     { id: 'ticker-2', text: 'COMPLIMENTARY LUXURY TRAVEL SERUM ON ORDERS ABOVE ₹1,999', isTag: false, link: '' },
     { id: 'ticker-3', text: '🌿 100% CLEAN FORMULATION DERMATOLOGICALLY TESTED FREE PAN-INDIA SHIPPING', isTag: false, link: '' },
     { id: 'ticker-4', text: '⚡ USE CODE: LUXE10 FOR EXTRA PRIVILEGE DISCOUNT', isTag: false, link: '' },
-    { id: 'ticker-5', text: '🧪 LIVE PAYMENT VERIFICATION: ₹1 TEST ITEM AVAILABLE IN CATALOG', isTag: false, link: '' },
     { id: 'ticker-6', text: 'PARISIAN BOTANICAL CELLULAR HAIR ARCHITECTURE', isTag: false, link: '' },
     { id: 'ticker-7', text: '✨ PAN-INDIA EXPRESS DISPATCH ON ORDERS ABOVE ₹999', isTag: false, link: '' },
   ],
 };
 
 let cachedAnnouncement: any = null;
+let cachedAt = 0;
+const CACHE_TTL_MS = 30_000;
 
-export async function GET(req: NextRequest) {
+export async function GET() {
+  if (cachedAnnouncement && Date.now() - cachedAt < CACHE_TTL_MS) {
+    return NextResponse.json(cachedAnnouncement);
+  }
+
   try {
-    const res = await fetch(`${API_BASE_URL}/content/announcements`, {
+    const res = await fetch(`${getBackendBaseUrl()}/content/announcements`, {
       cache: 'no-store',
     });
     if (res.ok) {
       const data = await res.json();
       cachedAnnouncement = data;
+      cachedAt = Date.now();
       return NextResponse.json(data);
     }
-  } catch (e) {
-    // Backend offline fallback
+  } catch {
+    // Fallback
   }
 
   if (cachedAnnouncement) {
@@ -44,31 +49,36 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
-    cachedAnnouncement = body;
+    const res = await fetch(`${getBackendBaseUrl()}/content/announcements`, {
+      method: 'PUT',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify(body),
+    });
 
-    const authHeader = req.headers.get('authorization') || '';
-    try {
-      const res = await fetch(`${API_BASE_URL}/content/announcements`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authHeader ? { Authorization: authHeader } : {}),
-        },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        cachedAnnouncement = data;
-        return NextResponse.json(data);
-      }
-    } catch (e) {
-      // Backend offline fallback
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return NextResponse.json(
+        { success: false, error: data?.message || 'Failed to update announcements' },
+        { status: res.status },
+      );
     }
 
-    return NextResponse.json(body);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    cachedAnnouncement = data;
+    cachedAt = Date.now();
+    return NextResponse.json(data);
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Backend content service unreachable' },
+      { status: 503 },
+    );
   }
 }

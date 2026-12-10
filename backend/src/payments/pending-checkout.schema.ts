@@ -68,3 +68,6 @@ export class PendingCheckout {
 }
 
 export const PendingCheckoutSchema = SchemaFactory.createForClass(PendingCheckout);
+
+// Auto-expire abandoned pending checkouts after 30 days
+PendingCheckoutSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 });

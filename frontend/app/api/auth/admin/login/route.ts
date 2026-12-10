@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getBackendBaseUrl } from '@/lib/server-api-auth';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const BACKEND_URL = (
-  process.env.BACKEND_API_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:4000'
-).replace(/\/+$/, '');
-
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const res = await fetch(`${BACKEND_URL}/auth/admin/login`, {
+    const res = await fetch(`${getBackendBaseUrl()}/auth/admin/login`, {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
@@ -20,9 +15,9 @@ export async function POST(req: NextRequest) {
     });
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, message: err?.message || 'Authentication gateway unreachable' },
+      { success: false, message: 'Authentication gateway unreachable' },
       { status: 503 },
     );
   }

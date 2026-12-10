@@ -383,23 +383,21 @@ export const DEFAULT_ANNOUNCEMENT_CONFIG: AnnouncementBarConfig = {
     { id: 'ticker-2', text: 'COMPLIMENTARY LUXURY TRAVEL SERUM ON ORDERS ABOVE ₹1,999', isTag: false, link: '' },
     { id: 'ticker-3', text: '🌿 100% CLEAN FORMULATION DERMATOLOGICALLY TESTED FREE PAN-INDIA SHIPPING', isTag: false, link: '' },
     { id: 'ticker-4', text: '⚡ USE CODE: LUXE10 FOR EXTRA PRIVILEGE DISCOUNT', isTag: false, link: '' },
-    { id: 'ticker-5', text: '🧪 LIVE PAYMENT VERIFICATION: ₹1 TEST ITEM AVAILABLE IN CATALOG', isTag: false, link: '' },
     { id: 'ticker-6', text: 'PARISIAN BOTANICAL CELLULAR HAIR ARCHITECTURE', isTag: false, link: '' },
     { id: 'ticker-7', text: '✨ PAN-INDIA EXPRESS DISPATCH ON ORDERS ABOVE ₹999', isTag: false, link: '' },
   ],
 };
 
-const CONFIGURED_API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+const CONFIGURED_API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
 function resolveApiBaseUrl(): string {
+  if (CONFIGURED_API_BASE_URL) return CONFIGURED_API_BASE_URL;
   if (
     typeof window !== 'undefined' &&
-    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(CONFIGURED_API_BASE_URL) &&
-    window.location.hostname !== 'localhost' &&
-    window.location.hostname !== '127.0.0.1'
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
   ) {
-    return CONFIGURED_API_BASE_URL.replace(/localhost|127\.0\.0\.1/i, window.location.hostname);
+    return 'http://localhost:4000';
   }
-  return CONFIGURED_API_BASE_URL;
+  return 'http://localhost:4000';
 }
 const LEGACY_CUSTOM_PRODUCTS_KEY = 'sensein_custom_products';
 const LEGACY_DELETED_PRODUCTS_KEY = 'sensein_deleted_products';
@@ -481,45 +479,44 @@ export async function fetchAnnouncementBarConfig(): Promise<AnnouncementBarConfi
 }
 
 export async function updateAnnouncementBarConfigApi(config: AnnouncementBarConfig): Promise<AnnouncementBarConfig> {
-  // 1. Instantly save in local storage & dispatch sync event
-  saveAnnouncementBarToStorage(config);
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error('Admin session expired. Please sign in again.');
+  }
 
-  // 2. Persist to MongoDB Atlas backend (or Next.js API fallback)
+  let res: Response | null = null;
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    let res: Response | null = null;
-    try {
-      res = await fetch(`${resolveApiBaseUrl()}/content/announcements`, {
+    res = await fetch(`${resolveApiBaseUrl()}/content/announcements`, {
+      method: 'PUT',
+      headers: getAdminAuthHeaders(true),
+      body: JSON.stringify(config),
+    });
+  } catch {
+    if (typeof window !== 'undefined') {
+      res = await fetch('/api/announcements', {
         method: 'PUT',
         headers: getAdminAuthHeaders(true),
         body: JSON.stringify(config),
       });
-    } catch (netErr) {
-      if (typeof window !== 'undefined') {
-        try {
-          res = await fetch('/api/announcements', {
-            method: 'PUT',
-            headers: getAdminAuthHeaders(true),
-            body: JSON.stringify(config),
-          });
-        } catch (_) { }
-      }
     }
-
-    if (res && res.ok) {
-      const saved = await res.json();
-      saveAnnouncementBarToStorage(saved);
-      return saved;
-    }
-  } catch (err) {
-    console.warn('Backend Announcement Bar update fallback to local storage:', err);
   }
 
-  return config;
+  if (!res || !res.ok) {
+    if (res?.status === 401) handleUnauthorizedAdmin();
+    const errData = res ? await res.json().catch(() => ({})) : {};
+    throw new Error(errData?.message || errData?.error || 'Failed to save announcement bar to server.');
+  }
+
+  const saved = await res.json();
+  if (typeof window !== 'undefined') {
+    fetch('/api/announcements', {
+      method: 'PUT',
+      headers: getAdminAuthHeaders(true),
+      body: JSON.stringify(saved),
+    }).catch(() => undefined);
+  }
+  saveAnnouncementBarToStorage(saved);
+  return saved;
 }
 
 function migrateLegacyBeforeAfterStats(raw: BeforeAfterConfig): BeforeAfterConfig {
@@ -603,32 +600,26 @@ export async function fetchBeforeAfterConfig(): Promise<BeforeAfterConfig> {
 }
 
 export async function updateBeforeAfterConfigApi(config: BeforeAfterConfig): Promise<BeforeAfterConfig> {
-  // 1. Instantly save in local storage & dispatch sync event
-  saveBeforeAfterToStorage(config);
-
-  // 2. Persist to MongoDB Atlas backend
-  try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    const res = await fetch(`${resolveApiBaseUrl()}/content/before-after`, {
-      method: 'PUT',
-      headers: getAdminAuthHeaders(true),
-      body: JSON.stringify(config),
-    });
-
-    if (res.ok) {
-      const saved = await res.json();
-      saveBeforeAfterToStorage(saved);
-      return saved;
-    }
-  } catch (err) {
-    console.warn('Backend Before & After update fallback to local storage:', err);
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error('Admin session expired. Please sign in again.');
   }
 
-  return config;
+  const res = await fetch(`${resolveApiBaseUrl()}/content/before-after`, {
+    method: 'PUT',
+    headers: getAdminAuthHeaders(true),
+    body: JSON.stringify(config),
+  });
+
+  if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.message || errData?.error || 'Failed to save Before & After config to server.');
+  }
+
+  const saved = await res.json();
+  saveBeforeAfterToStorage(saved);
+  return saved;
 }
 
 export function getShowcaseFromStorage(): ShowcaseConfig {
@@ -638,26 +629,10 @@ export function getShowcaseFromStorage(): ShowcaseConfig {
     if (!raw) return DEFAULT_SHOWCASE_CONFIG;
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.cards) && parsed.cards.length > 0) {
-      let cards = parsed.cards;
-      if (cards.length === 4) {
-        cards = [
-          ...cards,
-          {
-            id: 'media-card-5',
-            mediaType: 'image',
-            image:
-              'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-            mediaUrl:
-              'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-          },
-        ];
-        parsed.cards = cards;
-        saveShowcaseToStorage({ ...DEFAULT_SHOWCASE_CONFIG, ...parsed, cards });
-      }
-      return { ...DEFAULT_SHOWCASE_CONFIG, ...parsed, cards };
+      return { ...DEFAULT_SHOWCASE_CONFIG, ...parsed, cards: parsed.cards };
     }
     return DEFAULT_SHOWCASE_CONFIG;
-  } catch (e) {
+  } catch {
     return DEFAULT_SHOWCASE_CONFIG;
   }
 }
@@ -686,27 +661,13 @@ export async function fetchShowcaseConfig(): Promise<ShowcaseConfig> {
     if (res.ok) {
       const data = await res.json();
       if (data && Array.isArray(data.cards) && data.cards.length > 0) {
-        let cards = data.cards;
-        if (cards.length === 4) {
-          cards = [
-            ...cards,
-            {
-              id: 'media-card-5',
-              mediaType: 'image',
-              image:
-                'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-              mediaUrl:
-                'https://res.cloudinary.com/dqddawu42/image/upload/v1792479863/sensein/products/sensein-hair-wax-1.jpg',
-            },
-          ];
-        }
         const merged: ShowcaseConfig = {
           badge: data.badge || DEFAULT_SHOWCASE_CONFIG.badge,
           title: data.title || DEFAULT_SHOWCASE_CONFIG.title,
           subtitle: data.subtitle || DEFAULT_SHOWCASE_CONFIG.subtitle,
           mode: data.mode || DEFAULT_SHOWCASE_CONFIG.mode,
           selectedProductId: data.selectedProductId || DEFAULT_SHOWCASE_CONFIG.selectedProductId,
-          cards,
+          cards: data.cards,
           autoRotate: data.autoRotate !== undefined ? data.autoRotate : true,
           rotationIntervalMs: data.rotationIntervalMs || 2000,
         };
@@ -722,32 +683,26 @@ export async function fetchShowcaseConfig(): Promise<ShowcaseConfig> {
 }
 
 export async function updateShowcaseConfigApi(config: ShowcaseConfig): Promise<ShowcaseConfig> {
-  // 1. Instantly save in local storage & dispatch sync event
-  saveShowcaseToStorage(config);
-
-  // 2. Persist to MongoDB Atlas backend
-  try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    const res = await fetch(`${resolveApiBaseUrl()}/content/showcase`, {
-      method: 'PUT',
-      headers: getAdminAuthHeaders(true),
-      body: JSON.stringify(config),
-    });
-
-    if (res.ok) {
-      const saved = await res.json();
-      saveShowcaseToStorage(saved);
-      return saved;
-    }
-  } catch (err) {
-    console.warn('Backend showcase update fallback to local storage:', err);
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error('Admin session expired. Please sign in again.');
   }
 
-  return config;
+  const res = await fetch(`${resolveApiBaseUrl()}/content/showcase`, {
+    method: 'PUT',
+    headers: getAdminAuthHeaders(true),
+    body: JSON.stringify(config),
+  });
+
+  if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.message || errData?.error || 'Failed to save showcase config to server.');
+  }
+
+  const saved = await res.json();
+  saveShowcaseToStorage(saved);
+  return saved;
 }
 
 export function getHeroBannerFromStorage(): HeroBannerConfig {
@@ -757,14 +712,6 @@ export function getHeroBannerFromStorage(): HeroBannerConfig {
     if (!raw) return DEFAULT_HERO_BANNER;
     const parsed = JSON.parse(raw);
     const result: HeroBannerConfig = { ...DEFAULT_HERO_BANNER, ...parsed };
-    if (
-      (result.imageUrl && result.imageUrl.includes('sensein-hair-wax-1.jpg')) ||
-      (result.title && result.title.includes('HAUTE SALON')) ||
-      (result.ctaText && result.ctaText.includes('STYLING WAX'))
-    ) {
-      Object.assign(result, DEFAULT_HERO_BANNER);
-      localStorage.setItem(HERO_BANNER_STORAGE_KEY, JSON.stringify(result));
-    }
     if (!result.slides || !Array.isArray(result.slides) || result.slides.length === 0) {
       result.slides = [
         {
@@ -821,19 +768,7 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
       if (res.ok) {
         const data = await res.json();
         if (data && (data.imageUrl || (Array.isArray(data.slides) && data.slides.length > 0))) {
-          if (
-            (data.imageUrl && data.imageUrl.includes('sensein-hair-wax-1.jpg')) ||
-            (data.title && data.title.includes('HAUTE SALON')) ||
-            (data.ctaText && data.ctaText.includes('STYLING WAX'))
-          ) {
-            saveHeroBannerToStorage(DEFAULT_HERO_BANNER);
-            return DEFAULT_HERO_BANNER;
-          }
-
-          let imageUrl = data.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
-          if (imageUrl.includes('sensein-hair-wax-1.jpg')) {
-            imageUrl = DEFAULT_HERO_BANNER.imageUrl;
-          }
+          const imageUrl = data.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
 
           let slides = Array.isArray(data.slides) && data.slides.length > 0 ? data.slides : null;
           if (!slides) {
@@ -885,43 +820,34 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
 }
 
 export async function updateHeroBannerApi(config: HeroBannerConfig): Promise<HeroBannerConfig> {
-  // 1. Immediately cache locally & notify all listening components
-  saveHeroBannerToStorage(config);
-
-  // 2. Persist to Next.js API route to update server memory cache and revalidate edge immediately
-  if (typeof window !== 'undefined') {
-    try {
-      fetch('/api/banner', {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(true),
-        body: JSON.stringify(config),
-      }).catch(() => { });
-    } catch (_) { }
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error('Admin session expired. Please sign in again.');
   }
 
-  // 3. Persist to MongoDB Atlas via backend API
-  try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
+  const res = await fetch(`${resolveApiBaseUrl()}/content/banner`, {
+    method: 'PUT',
+    headers: getAdminAuthHeaders(true),
+    body: JSON.stringify(config),
+  });
 
-    const res = await fetch(`${resolveApiBaseUrl()}/content/banner`, {
+  if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.message || errData?.error || 'Failed to save hero banner to server.');
+  }
+
+  const saved = await res.json();
+  saveHeroBannerToStorage(saved);
+
+  if (typeof window !== 'undefined') {
+    fetch('/api/banner', {
       method: 'PUT',
       headers: getAdminAuthHeaders(true),
-      body: JSON.stringify(config),
-    });
-
-    if (res.ok) {
-      const saved = await res.json();
-      saveHeroBannerToStorage(saved);
-      return saved;
-    }
-  } catch (err) {
-    console.warn('Backend banner update fallback to browser storage:', err);
+      body: JSON.stringify(saved),
+    }).catch(() => undefined);
   }
-
-  return config;
+  return saved;
 }
 
 export function getPrivilegeBannerFromStorage(): PrivilegeBannerConfig {
@@ -990,43 +916,34 @@ export async function fetchPrivilegeBanner(): Promise<PrivilegeBannerConfig> {
 }
 
 export async function updatePrivilegeBannerApi(config: PrivilegeBannerConfig): Promise<PrivilegeBannerConfig> {
-  // 1. Immediately cache in local storage & dispatch sync event
-  savePrivilegeBannerToStorage(config);
-
-  // 2. Persist to Next.js API route to update server memory cache and revalidate edge immediately
-  if (typeof window !== 'undefined') {
-    try {
-      fetch('/api/privilege-banner', {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(true),
-        body: JSON.stringify(config),
-      }).catch(() => { });
-    } catch (_) { }
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error('Admin session expired. Please sign in again.');
   }
 
-  // 3. Persist to MongoDB Atlas via backend API
-  try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
+  const res = await fetch(`${resolveApiBaseUrl()}/content/privilege-banner`, {
+    method: 'PUT',
+    headers: getAdminAuthHeaders(true),
+    body: JSON.stringify(config),
+  });
 
-    const res = await fetch(`${resolveApiBaseUrl()}/content/privilege-banner`, {
+  if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.message || errData?.error || 'Failed to save privilege banner to server.');
+  }
+
+  const saved = await res.json();
+  savePrivilegeBannerToStorage(saved);
+
+  if (typeof window !== 'undefined') {
+    fetch('/api/privilege-banner', {
       method: 'PUT',
       headers: getAdminAuthHeaders(true),
-      body: JSON.stringify(config),
-    });
-
-    if (res.ok) {
-      const saved = await res.json();
-      savePrivilegeBannerToStorage(saved);
-      return saved;
-    }
-  } catch (err) {
-    console.warn('Backend privilege banner update fallback to browser storage:', err);
+      body: JSON.stringify(saved),
+    }).catch(() => undefined);
   }
-
-  return config;
+  return saved;
 }
 
 export function getCartMilestonesFromStorage(): CartMilestonesConfig {
@@ -1102,43 +1019,34 @@ export async function fetchCartMilestones(): Promise<CartMilestonesConfig> {
 }
 
 export async function updateCartMilestonesApi(config: CartMilestonesConfig): Promise<CartMilestonesConfig> {
-  // 1. Immediately cache in local storage & dispatch sync event
-  saveCartMilestonesToStorage(config);
-
-  // 2. Persist to Next.js API route to update server memory cache and revalidate edge immediately
-  if (typeof window !== 'undefined') {
-    try {
-      fetch('/api/cart-milestones', {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(true),
-        body: JSON.stringify(config),
-      }).catch(() => { });
-    } catch (_) { }
+  const token = getAdminToken();
+  if (!token) {
+    throw new Error('Admin session expired. Please sign in again.');
   }
 
-  // 3. Persist to MongoDB Atlas via backend API
-  try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
+  const res = await fetch(`${resolveApiBaseUrl()}/content/cart-milestones`, {
+    method: 'PUT',
+    headers: getAdminAuthHeaders(true),
+    body: JSON.stringify(config),
+  });
 
-    const res = await fetch(`${resolveApiBaseUrl()}/content/cart-milestones`, {
+  if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.message || errData?.error || 'Failed to save cart milestones to server.');
+  }
+
+  const saved = await res.json();
+  saveCartMilestonesToStorage(saved);
+
+  if (typeof window !== 'undefined') {
+    fetch('/api/cart-milestones', {
       method: 'PUT',
       headers: getAdminAuthHeaders(true),
-      body: JSON.stringify(config),
-    });
-
-    if (res.ok) {
-      const saved = await res.json();
-      saveCartMilestonesToStorage(saved);
-      return saved;
-    }
-  } catch (err) {
-    console.warn('Backend cart milestones update fallback to browser storage:', err);
+      body: JSON.stringify(saved),
+    }).catch(() => undefined);
   }
-
-  return config;
+  return saved;
 }
 
 export function clearLegacyProductStorage(): void {
@@ -1371,29 +1279,27 @@ export async function verifyOtp(email: string, otp: string) {
 }
 
 export async function checkPincodeServiceability(pincode: string) {
-  try {
-    const res = await fetch(`${resolveApiBaseUrl()}/shipping/serviceability/${pincode}`);
-    if (res.ok) return await res.json();
-  } catch (e) { }
-
   const cleanPin = pincode.trim();
-  const deliveryDate = new Date();
-  deliveryDate.setDate(deliveryDate.getDate() + 2);
+  const res = await fetch(`${resolveApiBaseUrl()}/shipping/serviceability/${encodeURIComponent(cleanPin)}`);
+  if (res.ok) {
+    return await res.json();
+  }
+  const errData = await res.json().catch(() => ({}));
+  throw new Error(errData?.message || 'Unable to verify delivery serviceability for this PIN code.');
+}
 
-  return {
-    pincode: cleanPin,
-    city: cleanPin.startsWith('11') ? 'New Delhi' : cleanPin.startsWith('40') ? 'Mumbai' : cleanPin.startsWith('56') ? 'Bengaluru' : 'Metro Zone',
-    state: cleanPin.startsWith('11') ? 'Delhi' : cleanPin.startsWith('40') ? 'Maharashtra' : cleanPin.startsWith('56') ? 'Karnataka' : 'India',
-    isServiceable: true,
-    courierPartner: 'Delhivery Express Priority',
-    estimatedDays: 2,
-    estimatedDeliveryDate: deliveryDate.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' }),
-    codAvailable: true,
-    prepaidAvailable: true,
-    expressDeliveryAvailable: true,
-    shippingCharge: 0,
-    freeShippingThreshold: 999,
-  };
+function getCustomerAuthHeaders(contentType: boolean = true): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (contentType) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('sensein_token');
+    if (token && token !== 'null' && token !== 'undefined') {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+  return headers;
 }
 
 export async function createCashfreeOrder(payload: {
@@ -1407,21 +1313,16 @@ export async function createCashfreeOrder(payload: {
   notes?: Record<string, any>;
   orderDraft?: Record<string, any>;
 }) {
-  try {
-    const res = await fetch(`${resolveApiBaseUrl()}/payments/create-order`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.message || 'Payment order generation failed on server');
-  } catch (e: any) {
-    console.error('Cashfree order creation error:', e);
-    throw e;
+  const res = await fetch(`${resolveApiBaseUrl()}/payments/create-order`, {
+    method: 'POST',
+    headers: getCustomerAuthHeaders(true),
+    body: JSON.stringify(payload),
+  });
+  if (res.ok) {
+    return await res.json();
   }
+  const errData = await res.json().catch(() => ({}));
+  throw new Error(errData.message || 'Payment order generation failed on server');
 }
 
 export async function verifyCashfreePayment(data: {
@@ -1431,7 +1332,7 @@ export async function verifyCashfreePayment(data: {
 }) {
   const res = await fetch(`${resolveApiBaseUrl()}/payments/verify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getCustomerAuthHeaders(true),
     body: JSON.stringify(data),
   });
   if (!res.ok) {
@@ -1444,7 +1345,7 @@ export async function verifyCashfreePayment(data: {
 export async function placeOrder(orderData: any) {
   const res = await fetch(`${resolveApiBaseUrl()}/orders`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAdminAuthHeaders(true),
     body: JSON.stringify(orderData),
   });
   const data = await res.json().catch(() => ({}));
@@ -1458,66 +1359,48 @@ export async function placeOrder(orderData: any) {
 }
 
 export async function fetchUserOrders(userIdOrEmail: string): Promise<any[]> {
-  try {
-    const res = await fetch(`${resolveApiBaseUrl()}/orders/user/${encodeURIComponent(userIdOrEmail)}`, {
-      cache: 'no-store',
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('Failed to fetch user orders from backend:', err);
+  const headers = getCustomerAuthHeaders(false);
+  if (!headers['Authorization']) {
+    return [];
   }
-  return [];
+  const res = await fetch(`${resolveApiBaseUrl()}/orders/user/${encodeURIComponent(userIdOrEmail)}`, {
+    cache: 'no-store',
+    headers,
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.message || `Unable to fetch orders (HTTP ${res.status})`);
+  }
+  return await res.json();
 }
 
 export async function submitWholesaleInquiry(inquiryData: any) {
-  const referenceCode = `B2B-SEN-${Math.floor(100000 + Math.random() * 900000)}`;
-
-  try {
-    const res = await fetch(`${resolveApiBaseUrl()}/inquiries/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(inquiryData),
-    });
-    if (res.ok) return await res.json();
-  } catch (e) { }
-
-  return {
-    success: true,
-    referenceCode,
-    message: `Thank you, ${inquiryData.contactPerson}. Your wholesale partnership dossier for ${inquiryData.organizationName} has been saved. We will get in touch within 24 hours.`,
-    catalogPdfUrl: '/downloads/SENSEIN-Professional-Wholesale-Lookbook-2026.pdf',
-  };
+  const res = await fetch(`${resolveApiBaseUrl()}/inquiries/bulk`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(inquiryData),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = Array.isArray(data?.message)
+      ? data.message.join(', ')
+      : data?.message || 'Failed to submit wholesale inquiry. Please try again.';
+    throw new Error(msg);
+  }
+  return data;
 }
 
-import { getAdminToken } from '@/store/admin-store';
+import { getAdminToken, useAdminStore } from '@/store/admin-store';
 
-export async function ensureAdminToken(): Promise<string | null> {
-  let token = getAdminToken();
-  if (token) return token;
-
-  try {
-    const loginUrl =
-      typeof window !== 'undefined'
-        ? '/api/auth/admin/login'
-        : `${resolveApiBaseUrl()}/auth/admin/login`;
-    const res = await fetch(loginUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@sensein.com', pass: 'sensein2026' }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.token) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('sensein_admin_jwt', data.token);
-        }
-        return data.token;
-      }
+function handleUnauthorizedAdmin(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      useAdminStore.getState().logout();
+    } catch {
+      localStorage.removeItem('sensein_admin_jwt');
+      localStorage.removeItem('sensein_admin_session');
     }
-  } catch (e) { }
-  return null;
+  }
 }
 
 function getAdminAuthHeaders(contentType: boolean = true): Record<string, string> {
@@ -1529,8 +1412,6 @@ function getAdminAuthHeaders(contentType: boolean = true): Record<string, string
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  headers['x-admin-email'] = 'admin@sensein.com';
-  headers['x-auth-secret'] = 'sensein_luxury_secret_key_2026_paris';
   return headers;
 }
 
@@ -1540,11 +1421,6 @@ export async function fetchAllOrders(params?: {
   includeHidden?: boolean;
 }): Promise<any[]> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
     const query = new URLSearchParams();
     if (params?.search && params.search.trim()) {
       query.set('search', params.search.trim());
@@ -1559,22 +1435,14 @@ export async function fetchAllOrders(params?: {
     const qs = query.toString();
     const url = `${resolveApiBaseUrl()}/orders${qs ? `?${qs}` : ''}`;
 
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       cache: 'no-store',
       headers: getAdminAuthHeaders(false),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(url, {
-          cache: 'no-store',
-          headers: {
-            ...getAdminAuthHeaders(false),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-        });
-      }
+      handleUnauthorizedAdmin();
+      return [];
     }
 
     if (res.ok) {
@@ -1590,33 +1458,20 @@ export async function fetchAllOrders(params?: {
 
 export async function updateOrderStatusApi(orderId: string, status: string): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
     const normalizedStatus = status.trim().toUpperCase().replace(/\s+/g, '_');
     const url = `${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/status`;
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       method: 'PATCH',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify({ status: normalizedStatus }),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(url, {
-          method: 'PATCH',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify({ status: normalizedStatus }),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (res.ok) return { success: true, order: data };
     return { success: false, error: data?.message || `Update failed with status ${res.status}` };
   } catch (err: any) {
@@ -1630,29 +1485,16 @@ export async function updateOrdersAdminVisibilityApi(
   hidden: boolean,
 ): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
     const url = `${resolveApiBaseUrl()}/orders/admin-visibility`;
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       method: 'PATCH',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify({ ids, hidden }),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(url, {
-          method: 'PATCH',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify({ ids, hidden }),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, status: 401, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json().catch(() => ({}));
@@ -1693,29 +1535,16 @@ export async function updateOrderDetailsApi(
   },
 ): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
     const url = `${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/details`;
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       method: 'PATCH',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify(payload),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(url, {
-          method: 'PATCH',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify(payload),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json().catch(() => ({}));
@@ -1737,23 +1566,15 @@ export async function recoverCashfreeOrderApi(
   overrideDraft?: Record<string, any>,
 ): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) token = await ensureAdminToken();
     const url = `${resolveApiBaseUrl()}/payments/recover`;
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify({ cashfreeOrderId: cashfreeOrderId.trim(), overrideDraft }),
     });
     if (res.status === 401) {
-      const refreshed = await ensureAdminToken();
-      if (refreshed) {
-        res = await fetch(url, {
-          method: 'POST',
-          headers: { ...getAdminAuthHeaders(true), Authorization: `Bearer ${refreshed}` },
-          body: JSON.stringify({ cashfreeOrderId: cashfreeOrderId.trim(), overrideDraft }),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1767,23 +1588,15 @@ export async function recoverCashfreeOrderApi(
 
 export async function reconcileCashfreeOrdersApi(days = 14): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) token = await ensureAdminToken();
     const url = `${resolveApiBaseUrl()}/payments/reconcile-settled`;
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify({ days }),
     });
     if (res.status === 401) {
-      const refreshed = await ensureAdminToken();
-      if (refreshed) {
-        res = await fetch(url, {
-          method: 'POST',
-          headers: { ...getAdminAuthHeaders(true), Authorization: `Bearer ${refreshed}` },
-          body: JSON.stringify({ days }),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1797,28 +1610,15 @@ export async function reconcileCashfreeOrdersApi(days = 14): Promise<any> {
 
 export async function generateOrderAwbApi(orderId: string): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
     const url = `${resolveApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/generate-awb`;
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: getAdminAuthHeaders(true),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json().catch(() => null);
@@ -1839,7 +1639,14 @@ export async function generateOrderAwbApi(orderId: string): Promise<any> {
 
 export async function fetchWholesaleInquiries(): Promise<any[]> {
   try {
-    const res = await fetch(`${resolveApiBaseUrl()}/inquiries/bulk`, { cache: 'no-store' });
+    const res = await fetch(`${resolveApiBaseUrl()}/inquiries/bulk`, {
+      cache: 'no-store',
+      headers: getAdminAuthHeaders(false),
+    });
+    if (res.status === 401) {
+      handleUnauthorizedAdmin();
+      return [];
+    }
     if (res.ok) {
       return await res.json();
     }
@@ -1850,16 +1657,20 @@ export async function fetchWholesaleInquiries(): Promise<any[]> {
 }
 
 export async function updateInquiryStatusApi(idOrRef: string, status: string): Promise<any> {
-  try {
-    const res = await fetch(`${resolveApiBaseUrl()}/inquiries/bulk/${idOrRef}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('Failed to update inquiry status in MongoDB:', err);
+  const res = await fetch(`${resolveApiBaseUrl()}/inquiries/bulk/${encodeURIComponent(idOrRef)}/status`, {
+    method: 'PATCH',
+    headers: getAdminAuthHeaders(true),
+    body: JSON.stringify({ status }),
+  });
+  if (res.status === 401) {
+    handleUnauthorizedAdmin();
+    throw new Error('Admin session expired. Please sign in again.');
   }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.message || 'Failed to update inquiry status.');
+  }
+  return data;
 }
 
 export async function uploadProductImageToCloudinary(
@@ -1869,10 +1680,14 @@ export async function uploadProductImageToCloudinary(
   try {
     const res = await fetch(`${resolveApiBaseUrl()}/cloudinary/upload-product-image`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminAuthHeaders(true),
       body: JSON.stringify({ image, productSlug }),
     });
-    const data = await res.json();
+    if (res.status === 401) {
+      handleUnauthorizedAdmin();
+      return { success: false, url: '', publicId: '', error: 'Admin session expired. Please sign in again.' };
+    }
+    const data = await res.json().catch(() => ({}));
     if (res.ok && data.url) {
       return { success: true, url: data.url, publicId: data.publicId };
     }
@@ -2178,7 +1993,10 @@ export async function uploadShowcaseMediaToCloudinary(
 
   // 2. STRATEGY 1: Direct Cloudinary Upload with CHUNKING support for large files (> 6 MB)
   try {
-    const signRes = await fetch(`/api/cloudinary-sign?_t=${Date.now()}`, { cache: 'no-store' });
+    const signRes = await fetch(`/api/cloudinary-sign?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: getAdminAuthHeaders(false),
+    });
     if (signRes.ok) {
       const signData = await signRes.json();
       if (signData.signature && signData.apiKey) {
@@ -2324,9 +2142,11 @@ export async function uploadShowcaseMediaToCloudinary(
         const fd = new FormData();
         fd.append('file', fileToUpload);
         reqBody = fd;
+        const authHdr = getAdminAuthHeaders(false);
+        if (authHdr['Authorization']) headers['Authorization'] = authHdr['Authorization'];
       }
     } else {
-      headers['Content-Type'] = 'application/json';
+      headers = getAdminAuthHeaders(true);
       reqBody = JSON.stringify({ media: fileToUpload, tags });
     }
 
@@ -2371,7 +2191,7 @@ export async function uploadShowcaseMediaToCloudinary(
     if (payloadMedia) {
       const res = await fetch(`${resolveApiBaseUrl()}/cloudinary/upload-showcase-media`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders(true),
         body: JSON.stringify({ media: payloadMedia, tags }),
       });
       if (res.ok) {
@@ -2447,7 +2267,6 @@ export async function createProductApi(productData: any): Promise<any> {
     slug,
   };
 
-  await ensureAdminToken();
   const res = await fetch('/api/products', {
     method: 'POST',
     cache: 'no-store',
@@ -2457,6 +2276,7 @@ export async function createProductApi(productData: any): Promise<any> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
     throw new Error(data?.message || data?.error || `Failed to create product (HTTP ${res.status})`);
   }
 
@@ -2465,7 +2285,6 @@ export async function createProductApi(productData: any): Promise<any> {
 }
 
 export async function deleteProductApi(productId: string): Promise<any> {
-  await ensureAdminToken();
   const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
     method: 'DELETE',
     cache: 'no-store',
@@ -2474,6 +2293,7 @@ export async function deleteProductApi(productId: string): Promise<any> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
     throw new Error(data?.message || data?.error || `Failed to delete product (HTTP ${res.status})`);
   }
 
@@ -2494,7 +2314,6 @@ export async function updateProductApi(productId: string, productData: any): Pro
       }));
     }
   }
-  await ensureAdminToken();
 
   const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
     method: 'PATCH',
@@ -2505,6 +2324,7 @@ export async function updateProductApi(productId: string, productData: any): Pro
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
     throw new Error(data?.message || data?.error || `Failed to update product (HTTP ${res.status})`);
   }
 
@@ -2513,7 +2333,6 @@ export async function updateProductApi(productId: string, productData: any): Pro
 }
 
 export async function updateProductStockApi(productId: string, delta: number): Promise<any> {
-  await ensureAdminToken();
   const res = await fetch(`/api/products/${encodeURIComponent(productId)}/stock`, {
     method: 'PATCH',
     cache: 'no-store',
@@ -2523,6 +2342,7 @@ export async function updateProductStockApi(productId: string, delta: number): P
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorizedAdmin();
     throw new Error(data?.message || data?.error || `Failed to update stock (HTTP ${res.status})`);
   }
 
@@ -2532,31 +2352,18 @@ export async function updateProductStockApi(productId: string, delta: number): P
 
 export async function createDelhiveryShipmentApi(payload: any): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-    let res = await fetch(`${resolveApiBaseUrl()}/shipping/create-shipment`, {
+    const res = await fetch(`${resolveApiBaseUrl()}/shipping/create-shipment`, {
       method: 'POST',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify(payload),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(`${resolveApiBaseUrl()}/shipping/create-shipment`, {
-          method: 'POST',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify(payload),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (res.ok) return data;
     return { success: false, error: data?.message || data?.error || 'Delhivery shipment request failed' };
   } catch (err: any) {
@@ -2572,16 +2379,26 @@ export async function requestDelhiveryPickupApi(expectedCount?: number): Promise
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify({ expectedCount }),
     });
-    if (res.ok) return await res.json();
-  } catch (err) {
+    if (res.status === 401) {
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return data;
+    return { success: false, error: data?.message || 'Pickup scheduling failed on server' };
+  } catch (err: any) {
     console.warn('Failed to request Delhivery pickup:', err);
+    return { success: false, error: err?.message || 'Unable to reach shipping service' };
   }
 }
 
 export async function trackDelhiveryAwbApi(awb: string): Promise<any> {
   try {
+    const adminHdr = getAdminAuthHeaders(false);
+    const headers = adminHdr['Authorization'] ? adminHdr : getCustomerAuthHeaders(false);
     const res = await fetch(`${resolveApiBaseUrl()}/shipping/delhivery/track/${encodeURIComponent(awb)}`, {
       cache: 'no-store',
+      headers,
     });
     if (res.ok) return await res.json();
   } catch (err) {
@@ -2591,8 +2408,11 @@ export async function trackDelhiveryAwbApi(awb: string): Promise<any> {
 
 export async function fetchOrderShipmentApi(idOrNumber: string): Promise<any> {
   try {
+    const adminHdr = getAdminAuthHeaders(false);
+    const headers = adminHdr['Authorization'] ? adminHdr : getCustomerAuthHeaders(false);
     const res = await fetch(`${resolveApiBaseUrl()}/orders/${encodeURIComponent(idOrNumber)}/shipment`, {
       cache: 'no-store',
+      headers,
     });
     if (res.ok) return await res.json();
   } catch (err) {
@@ -2634,11 +2454,6 @@ export interface CouponItem {
 
 export async function fetchCouponsApi(params?: { search?: string; status?: string }): Promise<CouponItem[]> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
     const query = new URLSearchParams();
     if (params?.search && params.search.trim()) {
       query.set('search', params.search.trim());
@@ -2650,22 +2465,14 @@ export async function fetchCouponsApi(params?: { search?: string; status?: strin
     const qs = query.toString();
     const url = `${resolveApiBaseUrl()}/coupons${qs ? `?${qs}` : ''}`;
 
-    let res = await fetch(url, {
+    const res = await fetch(url, {
       cache: 'no-store',
       headers: getAdminAuthHeaders(false),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(url, {
-          cache: 'no-store',
-          headers: {
-            ...getAdminAuthHeaders(false),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-        });
-      }
+      handleUnauthorizedAdmin();
+      return [];
     }
 
     if (res.ok) {
@@ -2679,29 +2486,15 @@ export async function fetchCouponsApi(params?: { search?: string; status?: strin
 
 export async function createCouponApi(payload: Partial<CouponItem>): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    let res = await fetch(`${resolveApiBaseUrl()}/coupons`, {
+    const res = await fetch(`${resolveApiBaseUrl()}/coupons`, {
       method: 'POST',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify(payload),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(`${resolveApiBaseUrl()}/coupons`, {
-          method: 'POST',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify(payload),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json();
@@ -2715,29 +2508,15 @@ export async function createCouponApi(payload: Partial<CouponItem>): Promise<any
 
 export async function updateCouponApi(id: string, payload: Partial<CouponItem>): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    let res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify(payload),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify(payload),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json();
@@ -2751,29 +2530,15 @@ export async function updateCouponApi(id: string, payload: Partial<CouponItem>):
 
 export async function toggleCouponStatusApi(id: string, status?: 'ACTIVE' | 'PAUSED'): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    let res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}/toggle`, {
+    const res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}/toggle`, {
       method: 'PATCH',
       headers: getAdminAuthHeaders(true),
       body: JSON.stringify(status ? { status } : {}),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}/toggle`, {
-          method: 'PATCH',
-          headers: {
-            ...getAdminAuthHeaders(true),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-          body: JSON.stringify(status ? { status } : {}),
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json();
@@ -2787,27 +2552,14 @@ export async function toggleCouponStatusApi(id: string, status?: 'ACTIVE' | 'PAU
 
 export async function deleteCouponApi(id: string): Promise<any> {
   try {
-    let token = getAdminToken();
-    if (!token) {
-      token = await ensureAdminToken();
-    }
-
-    let res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: getAdminAuthHeaders(false),
     });
 
     if (res.status === 401) {
-      const refreshedToken = await ensureAdminToken();
-      if (refreshedToken) {
-        res = await fetch(`${resolveApiBaseUrl()}/coupons/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          headers: {
-            ...getAdminAuthHeaders(false),
-            Authorization: `Bearer ${refreshedToken}`,
-          },
-        });
-      }
+      handleUnauthorizedAdmin();
+      return { success: false, error: 'Admin session expired. Please sign in again.' };
     }
 
     const data = await res.json();

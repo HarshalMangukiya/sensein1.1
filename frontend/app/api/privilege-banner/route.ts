@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { DEFAULT_PRIVILEGE_BANNER } from '@/lib/api';
-
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+import { getBackendBaseUrl, verifyAdminRequest } from '@/lib/server-api-auth';
 
 let cachedPrivilegeBanner: any = null;
+let cachedAt = 0;
+const CACHE_TTL_MS = 30_000;
 
-export async function GET(req: NextRequest) {
-  if (cachedPrivilegeBanner && cachedPrivilegeBanner.title) {
+export async function GET() {
+  if (cachedPrivilegeBanner && cachedPrivilegeBanner.title && Date.now() - cachedAt < CACHE_TTL_MS) {
     return NextResponse.json(cachedPrivilegeBanner, {
       headers: {
-        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
       },
     });
   }
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-    const res = await fetch(`${API_BASE_URL}/content/privilege-banner`, {
+    const res = await fetch(`${getBackendBaseUrl()}/content/privilege-banner`, {
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -29,15 +30,16 @@ export async function GET(req: NextRequest) {
       const data = await res.json();
       if (data && data.title) {
         cachedPrivilegeBanner = data;
+        cachedAt = Date.now();
         return NextResponse.json(data, {
           headers: {
-            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+            'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
           },
         });
       }
     }
-  } catch (e) {
-    // Backend offline / timeout fallback
+  } catch {
+    // Fallback
   }
 
   if (cachedPrivilegeBanner) {
@@ -48,37 +50,43 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
-    cachedPrivilegeBanner = body;
+    const res = await fetch(`${getBackendBaseUrl()}/content/privilege-banner`, {
+      method: 'PUT',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`,
+      },
+      body: JSON.stringify(body),
+    });
 
-    // Purge edge cache for root page immediately
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return NextResponse.json(
+        { success: false, error: data?.message || 'Failed to update privilege banner' },
+        { status: res.status },
+      );
+    }
+
+    cachedPrivilegeBanner = data;
+    cachedAt = Date.now();
     try {
       revalidatePath('/');
       revalidateTag('privilege-banner');
-    } catch (_) {}
-
-    const authHeader = req.headers.get('authorization') || '';
-    try {
-      const res = await fetch(`${API_BASE_URL}/content/privilege-banner`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authHeader ? { Authorization: authHeader } : {}),
-        },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        cachedPrivilegeBanner = data;
-        return NextResponse.json(data);
-      }
-    } catch (e) {
-      // Backend offline fallback
+    } catch {
+      // Ignore
     }
 
-    return NextResponse.json(body);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json(data);
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Backend content service unreachable' },
+      { status: 503 },
+    );
   }
 }

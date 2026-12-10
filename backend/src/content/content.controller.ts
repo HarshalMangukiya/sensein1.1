@@ -8,7 +8,14 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ContentService } from './content.service';
-import { UpdateBannerDto, UpdateShowcaseDto, UpdateBeforeAfterDto, UpdateAnnouncementDto } from './content.dto';
+import {
+  UpdateBannerDto,
+  UpdatePrivilegeBannerDto,
+  UpdateCartMilestonesDto,
+  UpdateShowcaseDto,
+  UpdateBeforeAfterDto,
+  UpdateAnnouncementDto,
+} from './content.dto';
 import { AdminGuard } from '../auth/admin.guard';
 
 @ApiTags('Content & Banners')
@@ -51,14 +58,14 @@ export class ContentController {
   @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Update storefront privilege milestone callout banner (Admin Authorized)' })
   @ApiResponse({ status: 200, description: 'Privilege banner updated in MongoDB Atlas' })
-  async updatePrivilegeBanner(@Body() dto: any) {
+  async updatePrivilegeBanner(@Body() dto: UpdatePrivilegeBannerDto) {
     return this.contentService.updatePrivilegeBanner(dto);
   }
 
   @Patch(['privilege-banner', 'milestone-banner'])
   @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Patch storefront privilege milestone callout banner (Admin Authorized)' })
-  async patchPrivilegeBanner(@Body() dto: any) {
+  async patchPrivilegeBanner(@Body() dto: UpdatePrivilegeBannerDto) {
     return this.contentService.updatePrivilegeBanner(dto);
   }
 
@@ -74,14 +81,14 @@ export class ContentController {
   @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Update cart reward milestone tiers (Admin Authorized)' })
   @ApiResponse({ status: 200, description: 'Cart milestones updated in MongoDB Atlas' })
-  async updateCartMilestones(@Body() dto: any) {
+  async updateCartMilestones(@Body() dto: UpdateCartMilestonesDto) {
     return this.contentService.updateCartMilestones(dto);
   }
 
   @Patch(['cart-milestones', 'milestones'])
   @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Patch cart reward milestone tiers (Admin Authorized)' })
-  async patchCartMilestones(@Body() dto: any) {
+  async patchCartMilestones(@Body() dto: UpdateCartMilestonesDto) {
     return this.contentService.updateCartMilestones(dto);
   }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Package, Settings, LogOut, ChevronRight } from 'lucide-react';
@@ -17,19 +17,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const { user, logout, isAuthModalOpen, openAuthModal } = useAuthStore();
   const [mounted, setMounted] = useState(false);
+  const isLoggingOutRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   useEffect(() => {
-    if (mounted && !user && !isAuthModalOpen) {
+    if (mounted && !user && !isAuthModalOpen && !isLoggingOutRef.current) {
       openAuthModal();
       router.push('/');
     }
   }, [user, mounted, router, isAuthModalOpen, openAuthModal]);
 
   const handleLogout = () => {
+    isLoggingOutRef.current = true;
     logout();
     router.push('/');
   };
@@ -70,7 +72,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <aside className="hidden md:flex flex-col w-64 lg:w-72 border-r border-border bg-white h-[calc(100vh-65px)] sticky top-[65px] self-start overflow-y-auto no-scrollbar flex-shrink-0">
         <div className="p-6 border-b border-border">
           <h2 className="text-xl font-sans font-bold text-charcoal tracking-tight">My Account</h2>
-          <p className="text-xs text-charcoal-muted mt-1 font-medium">Welcome back, {user.name.split(' ')[0]}</p>
+          <p className="text-xs text-charcoal-muted mt-1 font-medium">
+            Welcome back, {(user?.name || user?.email || 'Patron').split(' ')[0]}
+          </p>
         </div>
 
         <nav className="flex-1 p-4 space-y-1.5">

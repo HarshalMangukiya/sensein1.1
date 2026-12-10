@@ -9,7 +9,6 @@ import {
   Shield,
   Sparkles,
   Award,
-  Download,
 } from 'lucide-react';
 import { submitWholesaleInquiry } from '@/lib/api';
 
@@ -142,19 +141,6 @@ export default function WholesalePage() {
             <p className="text-xs sm:text-sm text-charcoal-muted max-w-lg mx-auto leading-relaxed">
               {submittedResponse.message}
             </p>
-
-            <div className="pt-6">
-              <a
-                href="#download"
-                onClick={(e) => {
-                  e.preventDefault();
-                  alert('Wholesale lookbook and rate card downloaded.');
-                }}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-charcoal hover:bg-plum text-white text-xs font-semibold uppercase tracking-wider rounded transition"
-              >
-                <Download className="w-4 h-4" /> Download 2026 Wholesale Lookbook (PDF)
-              </a>
-            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-6">

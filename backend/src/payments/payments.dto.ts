@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateOrderDto {
@@ -44,10 +44,12 @@ export class CreateOrderDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @IsObject()
   notes?: Record<string, any>;
 
   @ApiProperty({ required: false, description: 'Full checkout order draft persisted before payment redirect' })
   @IsOptional()
+  @IsObject()
   orderDraft?: Record<string, any>;
 }
 
@@ -62,8 +64,9 @@ export class VerifyPaymentDto {
   @IsString()
   cf_payment_id?: string;
 
-  @ApiProperty({ required: false, description: 'Fallback checkout order draft if draft was not persisted prior' })
+  @ApiProperty({ required: false, description: 'Ignored for pricing/items on public verify' })
   @IsOptional()
+  @IsObject()
   orderDraft?: Record<string, any>;
 }
 
@@ -75,6 +78,7 @@ export class RecoverOrderDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @IsObject()
   overrideDraft?: Record<string, any>;
 }
 

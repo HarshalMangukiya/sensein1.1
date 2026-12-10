@@ -20,9 +20,26 @@ import { ContentModule } from './content/content.module';
       envFilePath: '.env',
     }),
     MongooseModule.forRootAsync({
-      useFactory: () => ({
-        uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/sensein',
-      }),
+      useFactory: () => {
+        const uri = (process.env.MONGODB_URI || '').trim();
+        if (!uri) {
+          if (process.env.NODE_ENV === 'production') {
+            throw new Error('MONGODB_URI environment variable must be set in production.');
+          }
+          return {
+            uri: 'mongodb://localhost:27017/sensein',
+            maxPoolSize: 10,
+            serverSelectionTimeoutMS: 5000,
+            socketTimeoutMS: 30000,
+          };
+        }
+        return {
+          uri,
+          maxPoolSize: 10,
+          serverSelectionTimeoutMS: 5000,
+          socketTimeoutMS: 30000,
+        };
+      },
     }),
     CloudinaryModule,
     RedisModule,
