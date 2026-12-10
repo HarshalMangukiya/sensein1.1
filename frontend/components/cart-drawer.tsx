@@ -348,7 +348,7 @@ export function CartDrawer() {
                     type="text"
                     value={inputCoupon}
                     onChange={(e) => setInputCoupon(e.target.value)}
-                    placeholder="Enter Coupon (e.g. LUXE10)"
+                    placeholder="Enter Coupon Code"
                     className="flex-1 px-3 py-2 bg-[#FAF7F5] border border-border text-xs rounded uppercase tracking-wider focus:outline-none focus:border-plum"
                   />
                   <button
