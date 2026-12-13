@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Sparkles, Star, ChevronLeft, ChevronRight, Video as VideoIcon, Play } from 'lucide-react';
+import { Sparkles, Star, ChevronLeft, ChevronRight, Video as VideoIcon, Play, Pause, Volume2, VolumeX } from 'lucide-react';
 import {
   ShowcaseConfig,
   ShowcaseCard,
@@ -28,10 +28,15 @@ export function RealResultsCarousel() {
   const [config, setConfig] = useState<ShowcaseConfig>(DEFAULT_SHOWCASE_CONFIG);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isVideoPaused, setIsVideoPaused] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const touchStartX = useRef<number | null>(null);
+  const videoRefs = useRef<Record<number, HTMLVideoElement | null>>({});
 
   const cards = config.cards && config.cards.length > 0 ? config.cards : DEFAULT_SHOWCASE_CONFIG.cards;
+  const activeCard = cards[activeIndex];
+  const isActiveVideo = activeCard ? isVideoMedia(activeCard) : false;
 
   // Load live showcase configuration & listen to instant updates
   useEffect(() => {
@@ -71,22 +76,96 @@ export function RealResultsCarousel() {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Automatic change interval
+  // Sync video playback speed (1.0x), active-only playback, and audio state
   useEffect(() => {
-    if (isPaused || config.autoRotate === false) return;
+    cards.forEach((card, idx) => {
+      const videoEl = videoRefs.current[idx];
+      if (!videoEl || !isVideoMedia(card)) return;
+
+      videoEl.defaultPlaybackRate = 1.0;
+      videoEl.playbackRate = 1.0;
+
+      if (idx === activeIndex) {
+        videoEl.muted = isMuted;
+        videoEl.volume = 1;
+        if (isVideoPaused) {
+          videoEl.pause();
+        } else {
+          const playPromise = videoEl.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              // Browser blocked unmuted autoplay before direct user gesture
+              if (!isMuted) {
+                videoEl.muted = true;
+                setIsMuted(true);
+                videoEl.play().catch(() => undefined);
+              }
+            });
+          }
+        }
+      } else {
+        videoEl.muted = true;
+        videoEl.pause();
+      }
+    });
+  }, [activeIndex, isMuted, isVideoPaused, cards]);
+
+  // Automatic change interval (pauses when viewing/listening to an unmuted or paused video reel)
+  useEffect(() => {
+    if (isPaused || config.autoRotate === false || (isActiveVideo && (!isMuted || isVideoPaused))) {
+      return;
+    }
     const intervalMs = config.rotationIntervalMs || 2000;
     const interval = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % cards.length);
     }, intervalMs);
     return () => clearInterval(interval);
-  }, [isPaused, config.autoRotate, config.rotationIntervalMs, cards.length]);
+  }, [isPaused, config.autoRotate, config.rotationIntervalMs, cards.length, isActiveVideo, isMuted, isVideoPaused]);
 
   const handlePrev = () => {
+    setIsVideoPaused(false);
     setActiveIndex((prev) => (prev - 1 + cards.length) % cards.length);
   };
 
   const handleNext = () => {
+    setIsVideoPaused(false);
     setActiveIndex((prev) => (prev + 1) % cards.length);
+  };
+
+  const handleToggleAudio = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    const activeVideoEl = videoRefs.current[activeIndex];
+    if (activeVideoEl) {
+      activeVideoEl.defaultPlaybackRate = 1.0;
+      activeVideoEl.playbackRate = 1.0;
+      activeVideoEl.muted = nextMuted;
+      activeVideoEl.volume = 1;
+      if (isVideoPaused && !nextMuted) {
+        setIsVideoPaused(false);
+      }
+      if (!isVideoPaused || !nextMuted) {
+        activeVideoEl.play().catch(() => undefined);
+      }
+    }
+  };
+
+  const handleTogglePlayPause = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextPaused = !isVideoPaused;
+    setIsVideoPaused(nextPaused);
+    const activeVideoEl = videoRefs.current[activeIndex];
+    if (activeVideoEl) {
+      activeVideoEl.defaultPlaybackRate = 1.0;
+      activeVideoEl.playbackRate = 1.0;
+      if (nextPaused) {
+        activeVideoEl.pause();
+      } else {
+        activeVideoEl.muted = isMuted;
+        activeVideoEl.play().catch(() => undefined);
+      }
+    }
   };
 
   // Touch handlers for mobile swiping
@@ -218,12 +297,25 @@ export function RealResultsCarousel() {
                 pointerEvents = 'none';
               }
 
+              const cardIsVideo = isVideoMedia(card);
+
               return (
                 <div
                   key={card.id || idx}
-                  onClick={() => !isCenter && setActiveIndex(idx)}
+                  onClick={() => {
+                    if (!isCenter) {
+                      setIsVideoPaused(false);
+                      setActiveIndex(idx);
+                    } else if (cardIsVideo) {
+                      handleToggleAudio();
+                    }
+                  }}
                   className={`absolute top-1/2 -translate-y-1/2 w-[220px] sm:w-[270px] md:w-[290px] h-[370px] sm:h-[460px] md:h-[490px] rounded-3xl overflow-hidden shadow-2xl transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] ${
-                    isCenter ? 'cursor-default ring-2 ring-plum/20' : 'cursor-pointer hover:opacity-90'
+                    isCenter
+                      ? cardIsVideo
+                        ? 'cursor-pointer ring-2 ring-plum/20'
+                        : 'cursor-default ring-2 ring-plum/20'
+                      : 'cursor-pointer hover:opacity-90'
                   }`}
                   style={{
                     transform: `translate3d(calc(-50% + ${translateX}px), -50%, 0) rotate(${rotate}deg) scale(${scale})`,
@@ -241,13 +333,25 @@ export function RealResultsCarousel() {
                   <div className="absolute inset-0 rounded-3xl border-[3px] border-black/80 z-20 pointer-events-none" />
 
                   {/* Media Content (Photo or Video) */}
-                  {isVideoMedia(card) ? (
+                  {cardIsVideo ? (
                     <video
+                      ref={(el) => {
+                        videoRefs.current[idx] = el;
+                      }}
                       src={card.videoUrl || card.mediaUrl || card.image}
-                      autoPlay
+                      autoPlay={isCenter}
                       loop
-                      muted
+                      muted={!isCenter || isMuted}
                       playsInline
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        e.currentTarget.defaultPlaybackRate = 1.0;
+                        e.currentTarget.playbackRate = 1.0;
+                      }}
+                      onPlay={(e) => {
+                        e.currentTarget.defaultPlaybackRate = 1.0;
+                        e.currentTarget.playbackRate = 1.0;
+                      }}
                       className="w-full h-full object-cover object-center"
                     />
                   ) : (
@@ -259,11 +363,48 @@ export function RealResultsCarousel() {
                   )}
 
                   {/* Video Reel Badge if Video */}
-                  {isVideoMedia(card) && (
+                  {cardIsVideo && (
                     <div className="absolute top-3.5 right-3.5 z-30 bg-black/60 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/20 flex items-center gap-1 text-[9px] text-white font-medium shadow-md pointer-events-none">
                       <Play className="w-2.5 h-2.5 fill-white text-white" />
                       <span>REEL</span>
                     </div>
+                  )}
+
+                  {/* Interactive Audio & Playback Controls on Center Video Card */}
+                  {cardIsVideo && isCenter && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleTogglePlayPause}
+                        aria-label={isVideoPaused ? 'Play video' : 'Pause video'}
+                        className="absolute bottom-3.5 left-3.5 z-30 w-8 h-8 rounded-full bg-black/65 hover:bg-plum backdrop-blur-md border border-white/25 flex items-center justify-center text-white shadow-md transition cursor-pointer"
+                      >
+                        {isVideoPaused ? (
+                          <Play className="w-3.5 h-3.5 fill-white text-white ml-0.5" />
+                        ) : (
+                          <Pause className="w-3.5 h-3.5 fill-white text-white" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleToggleAudio}
+                        aria-label={isMuted ? 'Unmute video audio' : 'Mute video audio'}
+                        className="absolute bottom-3.5 right-3.5 z-30 bg-black/70 hover:bg-plum backdrop-blur-md px-2.5 py-1.5 rounded-full border border-white/25 flex items-center gap-1.5 text-[10px] font-semibold tracking-wide text-white shadow-md transition cursor-pointer"
+                      >
+                        {isMuted ? (
+                          <>
+                            <VolumeX className="w-3.5 h-3.5 text-white" />
+                            <span>Tap for Audio</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5 text-[#E5CCA0]" />
+                            <span>Audio On</span>
+                          </>
+                        )}
+                      </button>
+                    </>
                   )}
                 </div>
               );
@@ -276,7 +417,10 @@ export function RealResultsCarousel() {
           {cards.map((_, idx) => (
             <button
               key={idx}
-              onClick={() => setActiveIndex(idx)}
+              onClick={() => {
+                setIsVideoPaused(false);
+                setActiveIndex(idx);
+              }}
               className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
                 idx === activeIndex
                   ? 'w-6 bg-plum shadow-sm'

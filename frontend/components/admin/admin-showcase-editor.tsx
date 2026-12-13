@@ -18,6 +18,8 @@ import {
   Video,
   Image as ImageIcon,
   Play,
+  Volume2,
+  VolumeX,
   Film,
   Plus,
   Link as LinkIcon,
@@ -100,10 +102,12 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
   // 3D Deck Preview Carousel State
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isPreviewMuted, setIsPreviewMuted] = useState(true);
   const [isMobilePreview, setIsMobilePreview] = useState(false);
 
   const newPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const newVideoInputRef = useRef<HTMLInputElement | null>(null);
+  const previewVideoRefs = useRef<Record<number, HTMLVideoElement | null>>({});
 
   // Load existing showcase configuration
   useEffect(() => {
@@ -124,14 +128,42 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
     loadData();
   }, []);
 
+  // Sync preview video playback (1.0x speed + center-card audio)
+  useEffect(() => {
+    (config.cards || []).forEach((card, idx) => {
+      const videoEl = previewVideoRefs.current[idx];
+      if (!videoEl || !isVideoMedia(card)) return;
+      videoEl.defaultPlaybackRate = 1.0;
+      videoEl.playbackRate = 1.0;
+      if (idx === activeIndex) {
+        videoEl.muted = isPreviewMuted;
+        videoEl.volume = 1;
+        videoEl.play().catch(() => undefined);
+      } else {
+        videoEl.muted = true;
+        videoEl.pause();
+      }
+    });
+  }, [activeIndex, isPreviewMuted, config.cards]);
+
   // Auto rotate preview
   useEffect(() => {
-    if (isPaused || config.autoRotate === false || !config.cards || config.cards.length <= 1) return;
+    const activePreviewCard = config.cards?.[activeIndex];
+    const activePreviewIsVideo = activePreviewCard ? isVideoMedia(activePreviewCard) : false;
+    if (
+      isPaused ||
+      config.autoRotate === false ||
+      !config.cards ||
+      config.cards.length <= 1 ||
+      (activePreviewIsVideo && !isPreviewMuted)
+    ) {
+      return;
+    }
     const interval = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % config.cards.length);
     }, config.rotationIntervalMs || 2500);
     return () => clearInterval(interval);
-  }, [isPaused, config.autoRotate, config.rotationIntervalMs, config.cards?.length]);
+  }, [isPaused, config.autoRotate, config.rotationIntervalMs, config.cards, activeIndex, isPreviewMuted]);
 
   const handlePrev = () => {
     if (!config.cards || config.cards.length === 0) return;
@@ -627,11 +659,22 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
                     {/* Pure Media: Video or Photo without any text overlays */}
                     {isVideo ? (
                       <video
+                        ref={(el) => {
+                          previewVideoRefs.current[idx] = el;
+                        }}
                         src={card.videoUrl || card.mediaUrl || card.image}
-                        autoPlay
+                        autoPlay={isCenter}
                         loop
-                        muted
+                        muted={!isCenter || isPreviewMuted}
                         playsInline
+                        onLoadedMetadata={(e) => {
+                          e.currentTarget.defaultPlaybackRate = 1.0;
+                          e.currentTarget.playbackRate = 1.0;
+                        }}
+                        onPlay={(e) => {
+                          e.currentTarget.defaultPlaybackRate = 1.0;
+                          e.currentTarget.playbackRate = 1.0;
+                        }}
                         className="w-full h-full object-cover object-center"
                       />
                     ) : (
@@ -648,6 +691,30 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
                         <Play className="w-2 h-2 fill-white text-white" />
                         <span>REEL</span>
                       </div>
+                    )}
+
+                    {isVideo && isCenter && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const nextMuted = !isPreviewMuted;
+                          setIsPreviewMuted(nextMuted);
+                          const el = previewVideoRefs.current[idx];
+                          if (el) {
+                            el.defaultPlaybackRate = 1.0;
+                            el.playbackRate = 1.0;
+                            el.muted = nextMuted;
+                            el.volume = 1;
+                            el.play().catch(() => undefined);
+                          }
+                        }}
+                        aria-label={isPreviewMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+                        className="absolute bottom-3 right-3 z-30 bg-black/70 hover:bg-plum backdrop-blur-md px-2 py-1 rounded-full border border-white/25 flex items-center gap-1 text-[9px] font-semibold text-white shadow-sm cursor-pointer"
+                      >
+                        {isPreviewMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3 text-[#E5CCA0]" />}
+                        <span>{isPreviewMuted ? 'Sound Off' : 'Audio On'}</span>
+                      </button>
                     )}
                   </div>
                 );
@@ -796,6 +863,10 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
                         loop
                         muted
                         playsInline
+                        onLoadedMetadata={(e) => {
+                          e.currentTarget.defaultPlaybackRate = 1.0;
+                          e.currentTarget.playbackRate = 1.0;
+                        }}
                         className="w-full h-full object-cover"
                       />
                     ) : (

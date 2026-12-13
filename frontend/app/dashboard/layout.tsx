@@ -100,8 +100,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           })}
         </nav>
 
-        {/* Secure Logout positioned so its bottom edge aligns with the bottom of the Order History card */}
-        <div className="p-4 border-t border-border md:mt-[218px] lg:mt-[250px]">
+        {/* Secure Logout anchored at bottom of sidebar */}
+        <div className="p-4 border-t border-border mt-auto">
           <button
             onClick={handleLogout}
             className="flex items-center gap-3 w-full px-4 py-3 rounded-md text-red-600 hover:bg-red-50 transition-colors group"

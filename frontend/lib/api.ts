@@ -1724,6 +1724,16 @@ export async function compressVideoForWeb(
 
   return new Promise((resolve) => {
     let resolved = false;
+    let audioCtx: AudioContext | null = null;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      try { video.pause(); } catch (_) {}
+      try { audioCtx?.close(); } catch (_) {}
+      URL.revokeObjectURL(objectUrl);
+    };
+
     const safeResolve = (result: File | Blob) => {
       if (!resolved) {
         resolved = true;
@@ -1733,25 +1743,30 @@ export async function compressVideoForWeb(
     };
 
     const video = document.createElement('video');
-    video.muted = true;
+    // Keep video unmuted so AudioContext / captureStream captures real audio (we route audio off speakers via AudioContext)
+    video.muted = false;
+    video.volume = 1;
+    video.defaultPlaybackRate = 1.0;
+    video.playbackRate = 1.0;
     video.playsInline = true;
     video.autoplay = false;
     const objectUrl = URL.createObjectURL(file);
     video.src = objectUrl;
 
-    // Safety timeout: 75 seconds
-    const timeoutId = setTimeout(() => {
+    // Initial safety timeout before metadata loads
+    timeoutId = setTimeout(() => {
       safeResolve(file);
-    }, 75000);
-
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      try { video.pause(); } catch (_) {}
-      URL.revokeObjectURL(objectUrl);
-    };
+    }, 120000);
 
     video.onloadedmetadata = () => {
       try {
+        // Real-time encoding runs at 1.0x speed so audio & timing stay completely natural
+        if (timeoutId) clearTimeout(timeoutId);
+        const estimatedMs = Math.max(120000, Math.ceil((video.duration || 60) * 1000) + 45000);
+        timeoutId = setTimeout(() => {
+          safeResolve(file);
+        }, estimatedMs);
+
         // High quality web reel dimensions (target 720p vertical or horizontal)
         const maxDim = 1080;
         let w = video.videoWidth || 720;
@@ -1778,17 +1793,37 @@ export async function compressVideoForWeb(
         const stream = canvas.captureStream ? canvas.captureStream(30) : null;
         if (!stream) return safeResolve(file);
 
-        // Retain audio track if available
+        // Route original audio silently into MediaStreamAudioDestinationNode without playing through speakers
+        let attachedAudio = false;
         try {
-          const videoWithStream = video as any;
-          const capturedStream = videoWithStream.captureStream ? videoWithStream.captureStream() : (videoWithStream.mozCaptureStream ? videoWithStream.mozCaptureStream() : null);
-          if (capturedStream) {
-            const audioTracks = capturedStream.getAudioTracks();
-            if (audioTracks && audioTracks.length > 0) {
-              stream.addTrack(audioTracks[0]);
+          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          if (AudioCtx) {
+            audioCtx = new AudioCtx();
+            const source = audioCtx.createMediaElementSource(video);
+            const dest = audioCtx.createMediaStreamDestination();
+            source.connect(dest);
+            const tracks = dest.stream.getAudioTracks();
+            if (tracks && tracks.length > 0) {
+              tracks.forEach((track) => stream.addTrack(track));
+              attachedAudio = true;
             }
           }
         } catch (_) {}
+
+        if (!attachedAudio) {
+          try {
+            const videoWithStream = video as any;
+            const capturedStream = videoWithStream.captureStream
+              ? videoWithStream.captureStream()
+              : (videoWithStream.mozCaptureStream ? videoWithStream.mozCaptureStream() : null);
+            if (capturedStream) {
+              const audioTracks = capturedStream.getAudioTracks();
+              if (audioTracks && audioTracks.length > 0) {
+                stream.addTrack(audioTracks[0]);
+              }
+            }
+          } catch (_) {}
+        }
 
         let mimeType = 'video/webm;codecs=vp8,opus';
         if (!MediaRecorder.isTypeSupported(mimeType)) {
@@ -1800,7 +1835,8 @@ export async function compressVideoForWeb(
 
         const recorder = new MediaRecorder(stream, {
           mimeType: MediaRecorder.isTypeSupported(mimeType) ? mimeType : undefined,
-          videoBitsPerSecond: 2_000_000, // 2.0 Mbps yields ~15-20 MB for a 1-2 min reel
+          videoBitsPerSecond: 2_000_000,
+          audioBitsPerSecond: 128_000,
         });
 
         const chunks: Blob[] = [];
@@ -1840,8 +1876,13 @@ export async function compressVideoForWeb(
           }
         };
 
-        video.playbackRate = 3.5; // Fast encode at 3.5x speed
+        // Normal 1.0x playback speed preserves authentic pace and synced audio
+        video.defaultPlaybackRate = 1.0;
+        video.playbackRate = 1.0;
         recorder.start(250);
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => undefined);
+        }
         video.play().then(() => {
           drawFrame();
         }).catch(() => {
