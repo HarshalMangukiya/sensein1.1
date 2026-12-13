@@ -1713,8 +1713,8 @@ export async function compressVideoForWeb(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<File | Blob> {
-  // Only attempt compression if file is > 90 MB and is a video
-  if (file.size <= 90 * 1024 * 1024) {
+  // Cloudinary supports chunked upload up to 100 MB untouched (preserves 100% original speed & audio)
+  if (file.size <= 98 * 1024 * 1024) {
     return file;
   }
 
@@ -1758,11 +1758,12 @@ export async function compressVideoForWeb(
       safeResolve(file);
     }, 120000);
 
-    video.onloadedmetadata = () => {
+    video.onloadedmetadata = async () => {
       try {
+        const sourceDuration = Number(video.duration) || 0;
         // Real-time encoding runs at 1.0x speed so audio & timing stay completely natural
         if (timeoutId) clearTimeout(timeoutId);
-        const estimatedMs = Math.max(120000, Math.ceil((video.duration || 60) * 1000) + 45000);
+        const estimatedMs = Math.max(120000, Math.ceil((sourceDuration || 60) * 1000) + 45000);
         timeoutId = setTimeout(() => {
           safeResolve(file);
         }, estimatedMs);
@@ -1799,6 +1800,9 @@ export async function compressVideoForWeb(
           const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
           if (AudioCtx) {
             audioCtx = new AudioCtx();
+            if (audioCtx.state === 'suspended') {
+              await audioCtx.resume().catch(() => undefined);
+            }
             const source = audioCtx.createMediaElementSource(video);
             const dest = audioCtx.createMediaStreamDestination();
             source.connect(dest);
@@ -1840,13 +1844,18 @@ export async function compressVideoForWeb(
         });
 
         const chunks: Blob[] = [];
+        let recordStartedAt = 0;
         recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) chunks.push(e.data);
         };
 
         recorder.onstop = () => {
+          const elapsedSec = recordStartedAt > 0 ? (Date.now() - recordStartedAt) / 1000 : sourceDuration;
+          // Reject encode if playback timing drifted (e.g., sped-up / dropped encode >15% off source duration)
+          const timingDriftTooHigh =
+            sourceDuration > 2 && elapsedSec < sourceDuration * 0.85;
           const compressedBlob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
-          if (compressedBlob.size > 0 && compressedBlob.size < file.size * 0.9) {
+          if (!timingDriftTooHigh && compressedBlob.size > 0 && compressedBlob.size < file.size * 0.9) {
             const ext = recorder.mimeType.includes('mp4') ? '.mp4' : '.webm';
             const compressedFile = new File([compressedBlob], file.name.replace(/\.[^.]+$/, ext), {
               type: recorder.mimeType || 'video/webm',
@@ -1862,6 +1871,9 @@ export async function compressVideoForWeb(
 
         const drawFrame = () => {
           if (video.paused || video.ended) return;
+          if (video.playbackRate !== 1.0) {
+            video.playbackRate = 1.0;
+          }
           ctx.drawImage(video, 0, 0, w, h);
           if (onProgress && video.duration > 0) {
             onProgress(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
@@ -1879,10 +1891,8 @@ export async function compressVideoForWeb(
         // Normal 1.0x playback speed preserves authentic pace and synced audio
         video.defaultPlaybackRate = 1.0;
         video.playbackRate = 1.0;
+        recordStartedAt = Date.now();
         recorder.start(250);
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => undefined);
-        }
         video.play().then(() => {
           drawFrame();
         }).catch(() => {
@@ -1984,8 +1994,8 @@ export async function uploadShowcaseMediaToCloudinary(
 
   let lastErrorMessage = '';
 
-  // 1. FAST IN-BROWSER OPTIMIZATION ONLY for videos > 90 MB (Cloudinary Free account has a strict 100 MB max limit)
-  if (isVideo && fileToUpload instanceof File && fileToUpload.size > 90 * 1024 * 1024 && !skipCompression) {
+  // 1. FAST IN-BROWSER OPTIMIZATION ONLY for videos > 98 MB (Cloudinary Free account supports up to 100 MB raw)
+  if (isVideo && fileToUpload instanceof File && fileToUpload.size > 98 * 1024 * 1024 && !skipCompression) {
     const originalMb = (fileToUpload.size / (1024 * 1024)).toFixed(1);
     try {
       if (onProgress) {

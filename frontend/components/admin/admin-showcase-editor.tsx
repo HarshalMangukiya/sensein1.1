@@ -104,6 +104,7 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
   const [isPaused, setIsPaused] = useState(false);
   const [isPreviewMuted, setIsPreviewMuted] = useState(true);
   const [isMobilePreview, setIsMobilePreview] = useState(false);
+  const [videoDurations, setVideoDurations] = useState<Record<string, number>>({});
 
   const newPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const newVideoInputRef = useRef<HTMLInputElement | null>(null);
@@ -670,6 +671,11 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
                         onLoadedMetadata={(e) => {
                           e.currentTarget.defaultPlaybackRate = 1.0;
                           e.currentTarget.playbackRate = 1.0;
+                          const dur = Number(e.currentTarget.duration);
+                          const resolvedId = card.id || `${idx}`;
+                          if (Number.isFinite(dur) && dur > 0) {
+                            setVideoDurations((prev) => ({ ...prev, [resolvedId]: dur }));
+                          }
                         }}
                         onPlay={(e) => {
                           e.currentTarget.defaultPlaybackRate = 1.0;
@@ -866,6 +872,11 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
                         onLoadedMetadata={(e) => {
                           e.currentTarget.defaultPlaybackRate = 1.0;
                           e.currentTarget.playbackRate = 1.0;
+                          const dur = Number(e.currentTarget.duration);
+                          const resolvedId = card.id || `${idx}`;
+                          if (Number.isFinite(dur) && dur > 0) {
+                            setVideoDurations((prev) => ({ ...prev, [resolvedId]: dur }));
+                          }
                         }}
                         className="w-full h-full object-cover"
                       />
@@ -958,7 +969,9 @@ export function AdminShowcaseEditor({ setToast }: AdminShowcaseEditorProps) {
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-charcoal">
-                          {isVideo ? '🎬 Product Video Reel' : '📸 High-Res Studio Photo'}
+                          {isVideo
+                            ? `🎬 Product Video Reel${videoDurations[cardId] ? ` (${videoDurations[cardId].toFixed(1)}s)` : ''}`
+                            : '📸 High-Res Studio Photo'}
                         </span>
                         <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                           Cloudinary CDN Active
