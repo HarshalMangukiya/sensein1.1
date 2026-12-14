@@ -464,9 +464,10 @@ export class CartMilestoneTierDto {
   @IsNumber()
   threshold: number;
 
-  @ApiProperty({ example: 1 })
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
   @IsNumber()
-  itemsRequired: number;
+  itemsRequired?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

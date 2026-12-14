@@ -99,7 +99,6 @@ export function AdminMilestonesEditor({ setToast }: AdminMilestonesEditorProps) 
         tiers: tiers.map((t, idx) => ({
           id: t.id || `tier-${idx + 1}`,
           threshold: Number(t.threshold) || DEFAULT_CART_MILESTONES.tiers[idx]?.threshold || 999,
-          itemsRequired: Number(t.itemsRequired) || (idx + 1),
           subtitle: t.subtitle || DEFAULT_CART_MILESTONES.tiers[idx]?.subtitle || `${idx + 1} Products`,
           cardLabel: t.cardLabel || DEFAULT_CART_MILESTONES.tiers[idx]?.cardLabel || 'Gift',
           reward: t.reward || DEFAULT_CART_MILESTONES.tiers[idx]?.reward || '',
@@ -455,27 +454,6 @@ export function AdminMilestonesEditor({ setToast }: AdminMilestonesEditorProps) 
                           />
                           <span className="text-[10px] text-charcoal-muted mt-0.5 block">
                             Displayed on middle line (e.g. &ldquo;1 Product&rdquo;, &ldquo;2 Products&rdquo;, &ldquo;3+ Products&rdquo;)
-                          </span>
-                        </div>
-
-                        {/* Number of Products Required to Unlock */}
-                        <div>
-                          <label className="block text-[11px] font-bold uppercase tracking-wider text-charcoal mb-1">
-                            Products In Cart Required *
-                          </label>
-                          <input
-                            type="number"
-                            min="1"
-                            max="10"
-                            required
-                            value={tier.itemsRequired}
-                            onChange={(e) =>
-                              handleTierChange(idx, 'itemsRequired', parseInt(e.target.value) || 1)
-                            }
-                            className="w-full px-3 py-2 bg-white border border-border focus:border-plum rounded-lg text-xs font-semibold text-charcoal focus:outline-none focus:ring-1 focus:ring-plum"
-                          />
-                          <span className="text-[10px] text-charcoal-muted mt-0.5 block">
-                            Cart product quantity threshold to trigger unlock (e.g. {tierNumber})
                           </span>
                         </div>
 

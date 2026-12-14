@@ -93,7 +93,6 @@ export const DEFAULT_CART_MILESTONES = {
     {
       id: 'tier-1',
       threshold: 999,
-      itemsRequired: 1,
       subtitle: '1 Product',
       cardLabel: 'Sample Vial',
       reward: 'Complimentary Botanical Sample Vial (15ml)',
@@ -102,7 +101,6 @@ export const DEFAULT_CART_MILESTONES = {
     {
       id: 'tier-2',
       threshold: 1399,
-      itemsRequired: 2,
       subtitle: '2 Products',
       cardLabel: 'Travel Kit',
       reward: 'Velvet Travel Pouch & Rosewood Styling Comb',
@@ -111,7 +109,6 @@ export const DEFAULT_CART_MILESTONES = {
     {
       id: 'tier-3',
       threshold: 2999,
-      itemsRequired: 3,
       subtitle: '3+ Products',
       cardLabel: 'Luxury Elixir',
       reward: 'Full-Size Luxury French Plum Hair Elixir',

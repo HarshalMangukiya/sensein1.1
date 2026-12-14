@@ -29,7 +29,7 @@ export interface CartActionResult {
 export interface Milestone {
   id?: string;
   threshold: number;
-  itemsRequired: number;
+  itemsRequired?: number;
   subtitle?: string;
   cardLabel?: string;
   reward: string;
@@ -650,7 +650,6 @@ export const useCartStore = create<CartStore>((set, get) => ({
   },
 
   getMilestones: () => {
-    const itemCount = get().getItemCount();
     const subtotal = get().getSubtotal();
     const config = get().milestonesConfig || DEFAULT_CART_MILESTONES;
     const rawTiers = config.tiers && config.tiers.length > 0 ? config.tiers : DEFAULT_CART_MILESTONES.tiers;
@@ -663,7 +662,6 @@ export const useCartStore = create<CartStore>((set, get) => ({
       return {
         id: t.id || `tier-${idx + 1}`,
         threshold,
-        itemsRequired: Number(t.itemsRequired) || (idx + 1),
         subtitle: t.subtitle || DEFAULT_CART_MILESTONES.tiers[idx]?.subtitle || `${idx + 1} Products`,
         cardLabel: t.cardLabel || DEFAULT_CART_MILESTONES.tiers[idx]?.cardLabel || 'Gift',
         reward: t.reward || DEFAULT_CART_MILESTONES.tiers[idx]?.reward || '',

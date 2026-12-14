@@ -20,7 +20,7 @@ export default function WholesalePage() {
     contactPerson: '',
     email: '',
     phone: '',
-    estimatedQuantity: '200-500 units',
+    estimatedQuantity: '12-25 units',
     expectedDeliveryDate: '',
     productLines: ['Haircare', 'Scalp Therapy'],
     notes: '',
@@ -39,10 +39,10 @@ export default function WholesalePage() {
   ];
 
   const quantityTiers = [
-    '50 - 200 units (Salon Trial Tier)',
-    '200 - 500 units (Standard Wholesale Tier)',
-    '500 - 2,000 units (Regional Distributor)',
-    '2,000+ units (National Partner / Backbar Bulk)',
+    '12-25 units',
+    '25-35 units',
+    '35-50 units',
+    '50+ units',
   ];
 
   const productLineOptions = [

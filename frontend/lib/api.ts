@@ -108,7 +108,7 @@ export interface PrivilegeBannerConfig {
 export interface CartMilestoneTier {
   id: string;
   threshold: number;
-  itemsRequired: number;
+  itemsRequired?: number;
   subtitle: string;
   cardLabel: string;
   reward: string;
@@ -255,7 +255,6 @@ export const DEFAULT_CART_MILESTONES: CartMilestonesConfig = {
     {
       id: 'tier-1',
       threshold: 999,
-      itemsRequired: 1,
       subtitle: '1 Product',
       cardLabel: 'Sample Vial',
       reward: 'Complimentary Botanical Sample Vial (15ml)',
@@ -264,7 +263,6 @@ export const DEFAULT_CART_MILESTONES: CartMilestonesConfig = {
     {
       id: 'tier-2',
       threshold: 1399,
-      itemsRequired: 2,
       subtitle: '2 Products',
       cardLabel: 'Travel Kit',
       reward: 'Velvet Travel Pouch & Rosewood Styling Comb',
@@ -273,7 +271,6 @@ export const DEFAULT_CART_MILESTONES: CartMilestonesConfig = {
     {
       id: 'tier-3',
       threshold: 2999,
-      itemsRequired: 3,
       subtitle: '3+ Products',
       cardLabel: 'Luxury Elixir',
       reward: 'Full-Size Luxury French Plum Hair Elixir',
@@ -999,7 +996,6 @@ export async function fetchCartMilestones(): Promise<CartMilestonesConfig> {
             tiers: data.tiers.map((t: any, i: number) => ({
               id: t.id || `tier-${i + 1}`,
               threshold: Number(t.threshold) || DEFAULT_CART_MILESTONES.tiers[i]?.threshold || 999,
-              itemsRequired: Number(t.itemsRequired) || (i + 1),
               subtitle: t.subtitle || DEFAULT_CART_MILESTONES.tiers[i]?.subtitle || `${i + 1} Products`,
               cardLabel: t.cardLabel || DEFAULT_CART_MILESTONES.tiers[i]?.cardLabel || 'Gift',
               reward: t.reward || DEFAULT_CART_MILESTONES.tiers[i]?.reward || '',
