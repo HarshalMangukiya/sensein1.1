@@ -855,14 +855,24 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
 
             <div className="p-4 sm:p-6 bg-[#211B21]/5 flex justify-center">
               {(() => {
-                const previewHasOverlay =
-                  (previewSlide.showContent !== false &&
+                const checkOverlay = (s: HeroBannerSlide) =>
+                  (s.showContent !== false &&
                     Boolean(
-                      (previewSlide.badge || '').trim() ||
-                        (previewSlide.title || '').trim() ||
-                        (previewSlide.subtitle || '').trim(),
+                      (s.badge || '').trim() ||
+                        (s.title || '').trim() ||
+                        (s.subtitle || '').trim(),
                     )) ||
-                  (previewSlide.showCta !== false && Boolean((previewSlide.ctaText || '').trim()));
+                  (s.showCta !== false && Boolean((s.ctaText || '').trim()));
+
+                const previewHasOverlay = checkOverlay(previewSlide);
+                const referenceSlide = slides.find((s) => !checkOverlay(s));
+                const referenceImgSrc =
+                  referenceSlide &&
+                  activePreviewMode === 'mobile' &&
+                  (referenceSlide.mobileImageUrl || '').trim()
+                    ? referenceSlide.mobileImageUrl
+                    : referenceSlide?.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
+
                 const previewImgSrc =
                   activePreviewMode === 'mobile' && (previewSlide.mobileImageUrl || '').trim()
                     ? previewSlide.mobileImageUrl
@@ -881,33 +891,54 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                   >
                     <div
                       className={`relative w-full ${
-                        previewHasOverlay ? 'min-h-[300px] sm:min-h-[420px]' : ''
+                        activePreviewMode === 'desktop'
+                          ? 'h-[360px] sm:h-[420px]'
+                          : referenceSlide
+                            ? ''
+                            : 'min-h-[300px]'
                       } flex items-center justify-center overflow-hidden`}
                     >
-                      <div className={previewHasOverlay ? 'absolute inset-0 z-0' : 'relative w-full z-0'}>
+                      {activePreviewMode === 'mobile' && referenceSlide && (
+                        <img
+                          src={referenceImgSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="w-full h-auto invisible pointer-events-none select-none block"
+                        />
+                      )}
+
+                      <div className="absolute inset-0 z-0 overflow-hidden">
+                        {activePreviewMode === 'mobile' && !previewHasOverlay && referenceSlide && (
+                          <img
+                            src={previewImgSrc}
+                            alt=""
+                            aria-hidden="true"
+                            className="absolute inset-0 w-full h-full object-cover object-center blur-2xl scale-110 opacity-45 pointer-events-none"
+                          />
+                        )}
                         <img
                           src={previewImgSrc}
                           alt={previewSlide.title || 'Banner preview'}
                           className={
-                            previewHasOverlay
-                              ? 'w-full h-full object-cover object-center filter brightness-[0.85] contrast-[1.08] transition-all duration-500'
-                              : 'w-full h-auto block object-center filter brightness-[0.95] contrast-[1.03] transition-all duration-500'
+                            activePreviewMode === 'mobile' && !previewHasOverlay
+                              ? 'relative z-10 w-full h-full object-contain object-center filter brightness-[0.97] contrast-[1.03] transition-all duration-500 block'
+                              : 'relative z-10 w-full h-full object-cover object-center filter brightness-[0.85] contrast-[1.08] transition-all duration-500'
                           }
                         />
                         {previewOverlayOpacity > 0 && (
                           <div
-                            className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300"
+                            className="absolute inset-0 z-10 bg-black pointer-events-none transition-opacity duration-300"
                             style={{ opacity: previewOverlayOpacity }}
                           />
                         )}
                         {previewHasOverlay && (
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#150A14] via-transparent to-black/50 pointer-events-none" />
+                          <div className="absolute inset-0 z-10 bg-gradient-to-t from-[#150A14] via-transparent to-black/50 pointer-events-none" />
                         )}
                       </div>
 
                       {previewHasOverlay && (
                         <div
-                          className={`relative z-10 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col ${
+                          className={`relative z-10 w-full max-w-3xl mx-auto px-10 sm:px-14 py-5 sm:py-12 flex flex-col ${
                             previewSlide.textAlign === 'left'
                               ? 'items-start text-left'
                               : previewSlide.textAlign === 'right'
@@ -918,13 +949,13 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                           {previewSlide.showContent !== false && (
                             <>
                               {Boolean((previewSlide.badge || '').trim()) && (
-                                <span className="inline-block text-[9px] sm:text-[10px] uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/50 backdrop-blur-md px-3 py-1 rounded-full border border-gold/30 mb-3 drop-shadow-md">
+                                <span className="inline-block text-[8px] sm:text-[10px] uppercase tracking-[0.22em] sm:tracking-[0.25em] font-bold text-gold/90 bg-black/50 backdrop-blur-md px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full border border-gold/30 mb-1.5 sm:mb-3 drop-shadow-md">
                                   {previewSlide.badge}
                                 </span>
                               )}
 
                               {Boolean((previewSlide.title || '').trim()) && (
-                                <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
+                                <h1 className="font-display text-lg sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.12] sm:leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
                                   {previewSlide.title}
                                 </h1>
                               )}
@@ -934,9 +965,9 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                                   className={`${
                                     Boolean((previewSlide.badge || '').trim()) ||
                                     Boolean((previewSlide.title || '').trim())
-                                      ? 'mt-3 '
+                                      ? 'mt-1.5 sm:mt-3 '
                                       : ''
-                                  }text-xs sm:text-sm text-white/90 font-light max-w-lg leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]`}
+                                  }text-[10px] sm:text-sm text-white/90 font-light max-w-lg leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]`}
                                 >
                                   {previewSlide.subtitle}
                                 </p>
@@ -951,11 +982,11 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                                 (Boolean((previewSlide.badge || '').trim()) ||
                                   Boolean((previewSlide.title || '').trim()) ||
                                   Boolean((previewSlide.subtitle || '').trim()))
-                                  ? 'mt-6'
+                                  ? 'mt-2.5 sm:mt-6'
                                   : ''
                               }
                             >
-                              <span className="inline-flex items-center justify-center px-6 py-2.5 sm:px-8 sm:py-3 bg-[#5A3859] hover:bg-[#6D436C] text-white text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl">
+                              <span className="inline-flex items-center justify-center px-4 py-1.5 sm:px-8 sm:py-3 bg-[#5A3859] hover:bg-[#6D436C] text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl">
                                 {previewSlide.ctaText}
                               </span>
                             </div>
