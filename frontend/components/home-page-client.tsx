@@ -336,8 +336,8 @@ export function HomePageClient({
       <section
         className={`relative w-full ${
           referenceGraphicSlide
-            ? 'sm:h-[460px] md:h-[540px] lg:h-[640px]'
-            : 'min-h-[340px] sm:h-[480px] md:h-[560px] lg:h-[640px]'
+            ? 'sm:h-[400px] md:h-[460px] lg:h-[520px] xl:h-[560px] sm:max-h-[calc(100vh-118px)]'
+            : 'min-h-[340px] sm:h-[420px] md:h-[480px] lg:h-[520px] xl:h-[560px] sm:max-h-[calc(100vh-118px)]'
         } flex items-center justify-center bg-[#150A14] overflow-hidden select-none group`}
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
@@ -507,7 +507,7 @@ export function HomePageClient({
             </button>
 
             {/* Bottom Interactive Indicator Dots / Pills */}
-            <div className="absolute bottom-2.5 sm:bottom-9 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/15 shadow-xl">
+            <div className="absolute bottom-2.5 sm:bottom-6 lg:bottom-8 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/15 shadow-xl">
               {slidesToRender.map((_, idx) => (
                 <button
                   key={idx}
@@ -536,7 +536,7 @@ export function HomePageClient({
               viewBox="0 0 1440 60"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
-              className="w-full h-2.5 sm:h-8 lg:h-12 block"
+              className="w-full h-2.5 sm:h-7 lg:h-9 block"
               preserveAspectRatio="none"
             >
               <path

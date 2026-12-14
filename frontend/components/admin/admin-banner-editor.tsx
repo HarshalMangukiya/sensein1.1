@@ -892,7 +892,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                     <div
                       className={`relative w-full ${
                         activePreviewMode === 'desktop'
-                          ? 'h-[360px] sm:h-[420px]'
+                          ? 'h-[320px] sm:h-[380px]'
                           : referenceSlide
                             ? ''
                             : 'min-h-[300px]'
