@@ -349,6 +349,7 @@ export class ContentService implements OnModuleInit {
               ctaText: bannerData.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
               ctaLink: bannerData.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
               imageUrl: bannerData.imageUrl || DEFAULT_HERO_BANNER.imageUrl,
+              mobileImageUrl: bannerData.mobileImageUrl || '',
               overlayDarkness: bannerData.overlayDarkness !== undefined ? bannerData.overlayDarkness : 40,
               textAlign: bannerData.textAlign || 'center',
               showContent: bannerData.showContent !== undefined ? bannerData.showContent : true,
@@ -381,6 +382,7 @@ export class ContentService implements OnModuleInit {
       payload.title = first.title ?? payload.title ?? '';
       payload.subtitle = first.subtitle ?? payload.subtitle ?? '';
       payload.imageUrl = first.imageUrl || payload.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
+      if (first.mobileImageUrl !== undefined) payload.mobileImageUrl = first.mobileImageUrl;
       if (first.badge !== undefined) payload.badge = first.badge;
       if (first.ctaText !== undefined) payload.ctaText = first.ctaText;
       if (first.ctaLink !== undefined) payload.ctaLink = first.ctaLink;

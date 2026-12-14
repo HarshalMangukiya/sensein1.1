@@ -67,6 +67,7 @@ export interface HeroBannerSlide {
   ctaText?: string;
   ctaLink?: string;
   imageUrl: string;
+  mobileImageUrl?: string;
   overlayDarkness?: number;
   textAlign?: 'center' | 'left' | 'right';
   showContent?: boolean;
@@ -82,6 +83,7 @@ export interface HeroBannerConfig {
   ctaText?: string;
   ctaLink?: string;
   imageUrl: string;
+  mobileImageUrl?: string;
   overlayDarkness?: number;
   textAlign?: 'center' | 'left' | 'right';
   showContent?: boolean;
@@ -780,6 +782,7 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
                 showContent: data.showContent !== undefined ? data.showContent : true,
                 showCta: data.showCta !== undefined ? data.showCta : true,
                 imageUrl,
+                mobileImageUrl: data.mobileImageUrl || '',
                 overlayDarkness: data.overlayDarkness !== undefined ? data.overlayDarkness : DEFAULT_HERO_BANNER.overlayDarkness,
                 textAlign: data.textAlign || DEFAULT_HERO_BANNER.textAlign,
                 isActive: true,
@@ -794,6 +797,7 @@ export async function fetchHeroBanner(): Promise<HeroBannerConfig> {
             ctaText: data.ctaText ?? DEFAULT_HERO_BANNER.ctaText,
             ctaLink: data.ctaLink ?? DEFAULT_HERO_BANNER.ctaLink,
             imageUrl,
+            mobileImageUrl: data.mobileImageUrl || '',
             overlayDarkness: data.overlayDarkness !== undefined ? data.overlayDarkness : DEFAULT_HERO_BANNER.overlayDarkness,
             textAlign: data.textAlign || DEFAULT_HERO_BANNER.textAlign,
             showContent: data.showContent !== undefined ? data.showContent : true,

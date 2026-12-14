@@ -97,6 +97,15 @@ export function HomePageClient({
   const activeSlides = rawSlides.filter((s) => s.isActive !== false);
   const slidesToRender = activeSlides.length > 0 ? activeSlides : rawSlides;
 
+  const slideHasOverlay = (s?: HeroBannerSlide) =>
+    Boolean(
+      s &&
+        ((s.showContent !== false &&
+          Boolean((s.badge || '').trim() || (s.title || '').trim() || (s.subtitle || '').trim())) ||
+          (s.showCta !== false && Boolean((s.ctaText || '').trim()))),
+    );
+  const currentSlideHasOverlay = slideHasOverlay(slidesToRender[currentSlideIndex] || slidesToRender[0]);
+
   // Boundary check on slide index
   useEffect(() => {
     if (currentSlideIndex >= slidesToRender.length) {
@@ -323,101 +332,129 @@ export function HomePageClient({
     <div className="space-y-12 sm:space-y-20 lg:space-y-24">
       {/* 1. EDITORIAL HERO SLIDESHOW SECTION */}
       <section
-        className="relative w-full min-h-[520px] sm:min-h-[600px] lg:min-h-[660px] flex items-center justify-center bg-[#150A14] overflow-hidden select-none group"
+        className={`relative w-full ${
+          currentSlideHasOverlay ? 'min-h-[300px] sm:min-h-[540px] lg:min-h-[640px]' : ''
+        } flex items-center justify-center bg-[#150A14] overflow-hidden select-none group`}
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        {/* Render each slide as a layered absolute pane with smooth crossfade */}
+        {/* Render each slide: current graphic slide sets responsive natural aspect height on every viewport */}
         {slidesToRender.map((slide, idx) => {
           const isCurrent = idx === currentSlideIndex;
           const slideImage = slide.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
+          const slideMobileImage = (slide.mobileImageUrl || '').trim();
+          const hasOverlay = slideHasOverlay(slide);
+          const overlayOpacity =
+            !hasOverlay && (slide.overlayDarkness === undefined || slide.overlayDarkness === 40)
+              ? 0
+              : (slide.overlayDarkness ?? banner.overlayDarkness ?? 40) / 100;
 
           return (
             <div
               key={slide.id || `slide-${idx}`}
-              className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${isCurrent ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-                }`}
+              className={`${
+                isCurrent && !hasOverlay
+                  ? 'relative w-full opacity-100 z-10'
+                  : `absolute inset-0 transition-opacity duration-700 ease-in-out ${
+                      isCurrent ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+                    }`
+              }`}
               aria-hidden={!isCurrent}
             >
-              {/* Background Photography with Depth Filter */}
-              <div className="absolute inset-0 z-0">
-                <img
-                  src={slideImage}
-                  alt={slide.title || 'SENSEIN Luxury Fragrance & Formulation'}
-                  fetchPriority={idx === 0 ? 'high' : 'auto'}
-                  decoding="sync"
-                  loading={idx === 0 ? 'eager' : 'lazy'}
-                  className="w-full h-full object-cover object-center filter brightness-[0.85] contrast-[1.08] transition-transform duration-1000 transform scale-100"
-                />
+              {/* Background Photography (Auto-fits naturally on mobile & desktop without cropping) */}
+              <div className={isCurrent && !hasOverlay ? 'relative w-full z-0' : 'absolute inset-0 z-0'}>
+                <picture>
+                  {slideMobileImage && (
+                    <source media="(max-width: 639px)" srcSet={slideMobileImage} />
+                  )}
+                  <img
+                    src={slideImage}
+                    alt={slide.title || 'SENSEIN Luxury Fragrance & Formulation'}
+                    fetchPriority={idx === 0 ? 'high' : 'auto'}
+                    decoding="sync"
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    className={
+                      isCurrent && !hasOverlay
+                        ? 'w-full h-auto max-h-[82vh] sm:object-cover object-center filter brightness-[0.95] contrast-[1.03] block'
+                        : 'w-full h-full object-cover object-center filter brightness-[0.85] contrast-[1.08] transition-transform duration-1000 transform scale-100'
+                    }
+                  />
+                </picture>
                 {/* Dynamic Darkness Overlay */}
-                <div
-                  className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300"
-                  style={{ opacity: (slide.overlayDarkness ?? banner.overlayDarkness ?? 40) / 100 }}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#150A14] via-transparent to-black/50 pointer-events-none" />
+                {overlayOpacity > 0 && (
+                  <div
+                    className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300"
+                    style={{ opacity: overlayOpacity }}
+                  />
+                )}
+                {hasOverlay && (
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#150A14] via-transparent to-black/50 pointer-events-none" />
+                )}
               </div>
 
               {/* Slide Content Centered or Aligned */}
-              <div className="relative z-10 w-full h-full flex items-center justify-center">
-                <div
-                  className={`w-full max-w-4xl mx-auto px-4 sm:px-6 py-16 sm:py-24 lg:py-28 flex flex-col ${slide.textAlign === 'left'
-                    ? 'items-start text-left'
-                    : slide.textAlign === 'right'
-                      ? 'items-end text-right'
-                      : 'items-center text-center'
-                    }`}
-                >
-                  {slide.showContent !== false && (
-                    <>
-                      {Boolean((slide.badge || '').trim()) && (
-                        <span className="inline-block text-[10px] sm:text-xs uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/40 backdrop-blur-md px-3.5 py-1 rounded-full border border-gold/30 mb-4 drop-shadow-md animate-in fade-in duration-500">
-                          {slide.badge}
-                        </span>
-                      )}
+              {hasOverlay && (
+                <div className="relative z-10 w-full h-full flex items-center justify-center">
+                  <div
+                    className={`w-full max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-24 lg:py-28 flex flex-col ${slide.textAlign === 'left'
+                      ? 'items-start text-left'
+                      : slide.textAlign === 'right'
+                        ? 'items-end text-right'
+                        : 'items-center text-center'
+                      }`}
+                  >
+                    {slide.showContent !== false && (
+                      <>
+                        {Boolean((slide.badge || '').trim()) && (
+                          <span className="inline-block text-[10px] sm:text-xs uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/40 backdrop-blur-md px-3.5 py-1 rounded-full border border-gold/30 mb-4 drop-shadow-md animate-in fade-in duration-500">
+                            {slide.badge}
+                          </span>
+                        )}
 
-                      {Boolean((slide.title || '').trim()) && (
-                        <h1 className="font-display text-3xl sm:text-5xl lg:text-[56px] font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-2 duration-500">
-                          {slide.title}
-                        </h1>
-                      )}
+                        {Boolean((slide.title || '').trim()) && (
+                          <h1 className="font-display text-2xl sm:text-5xl lg:text-[56px] font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-2 duration-500">
+                            {slide.title}
+                          </h1>
+                        )}
 
-                      {Boolean((slide.subtitle || '').trim()) && (
-                        <p
-                          className={`${
-                            Boolean((slide.badge || '').trim()) || Boolean((slide.title || '').trim())
-                              ? 'mt-4 sm:mt-5 '
-                              : ''
-                          }text-xs sm:text-sm md:text-base text-white/90 font-light max-w-xl mx-auto leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-3 duration-700`}
-                        >
-                          {slide.subtitle}
-                        </p>
-                      )}
-                    </>
-                  )}
+                        {Boolean((slide.subtitle || '').trim()) && (
+                          <p
+                            className={`${
+                              Boolean((slide.badge || '').trim()) || Boolean((slide.title || '').trim())
+                                ? 'mt-3 sm:mt-5 '
+                                : ''
+                            }text-xs sm:text-sm md:text-base text-white/90 font-light max-w-xl mx-auto leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-3 duration-700`}
+                          >
+                            {slide.subtitle}
+                          </p>
+                        )}
+                      </>
+                    )}
 
-                  {slide.showCta !== false && Boolean((slide.ctaText || '').trim()) && (
-                    <div
-                      className={`${
-                        slide.showContent !== false &&
-                        (Boolean((slide.badge || '').trim()) ||
-                          Boolean((slide.title || '').trim()) ||
-                          Boolean((slide.subtitle || '').trim()))
-                          ? 'mt-7 sm:mt-8 '
-                          : ''
-                      }animate-in fade-in slide-in-from-bottom-4 duration-700`}
-                    >
-                      <Link
-                        href={sanitizeHref(slide.ctaLink, '/shop')}
-                        className="inline-flex items-center justify-center px-8 py-3.5 sm:px-10 sm:py-4 bg-[#5A3859] hover:bg-[#6D436C] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl hover:shadow-[0_10px_25px_-5px_rgba(90,56,89,0.5)] transform hover:-translate-y-0.5 active:translate-y-0"
+                    {slide.showCta !== false && Boolean((slide.ctaText || '').trim()) && (
+                      <div
+                        className={`${
+                          slide.showContent !== false &&
+                          (Boolean((slide.badge || '').trim()) ||
+                            Boolean((slide.title || '').trim()) ||
+                            Boolean((slide.subtitle || '').trim()))
+                            ? 'mt-5 sm:mt-8 '
+                            : ''
+                        }animate-in fade-in slide-in-from-bottom-4 duration-700`}
                       >
-                        {slide.ctaText}
-                      </Link>
-                    </div>
-                  )}
+                        <Link
+                          href={sanitizeHref(slide.ctaLink, '/shop')}
+                          className="inline-flex items-center justify-center px-6 py-2.5 sm:px-10 sm:py-4 bg-[#5A3859] hover:bg-[#6D436C] text-white text-xs sm:text-[13px] font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl hover:shadow-[0_10px_25px_-5px_rgba(90,56,89,0.5)] transform hover:-translate-y-0.5 active:translate-y-0"
+                        >
+                          {slide.ctaText}
+                        </Link>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           );
         })}
@@ -429,24 +466,24 @@ export function HomePageClient({
             <button
               type="button"
               onClick={handlePrevSlide}
-              className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-black/30 hover:bg-black/60 text-white/80 hover:text-white backdrop-blur-md border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl opacity-80 sm:opacity-0 group-hover:opacity-100"
+              className="absolute left-1.5 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-11 sm:h-11 rounded-full bg-black/35 hover:bg-black/65 text-white/85 hover:text-white backdrop-blur-md border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl opacity-80 sm:opacity-0 group-hover:opacity-100"
               aria-label="Previous banner slide"
             >
-              <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+              <ChevronLeft className="w-4 h-4 sm:w-6 sm:h-6" />
             </button>
 
             {/* Right Next Slide Button */}
             <button
               type="button"
               onClick={handleNextSlide}
-              className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-black/30 hover:bg-black/60 text-white/80 hover:text-white backdrop-blur-md border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl opacity-80 sm:opacity-0 group-hover:opacity-100"
+              className="absolute right-1.5 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-11 sm:h-11 rounded-full bg-black/35 hover:bg-black/65 text-white/85 hover:text-white backdrop-blur-md border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 shadow-xl opacity-80 sm:opacity-0 group-hover:opacity-100"
               aria-label="Next banner slide"
             >
-              <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
+              <ChevronRight className="w-4 h-4 sm:w-6 sm:h-6" />
             </button>
 
             {/* Bottom Interactive Indicator Dots / Pills */}
-            <div className="absolute bottom-6 sm:bottom-9 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/15 shadow-xl">
+            <div className="absolute bottom-2.5 sm:bottom-9 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/15 shadow-xl">
               {slidesToRender.map((_, idx) => (
                 <button
                   key={idx}
@@ -454,15 +491,15 @@ export function HomePageClient({
                   onClick={() => setCurrentSlideIndex(idx)}
                   aria-label={`Go to slide ${idx + 1}`}
                   className={`transition-all duration-300 rounded-full ${idx === currentSlideIndex
-                    ? 'w-7 sm:w-9 h-2 bg-gradient-to-r from-gold to-white shadow-md'
-                    : 'w-2 h-2 bg-white/40 hover:bg-white/70'
+                    ? 'w-5 sm:w-9 h-1.5 sm:h-2 bg-gradient-to-r from-gold to-white shadow-md'
+                    : 'w-1.5 h-1.5 sm:w-2 sm:h-2 bg-white/40 hover:bg-white/70'
                     }`}
                 />
               ))}
             </div>
 
             {/* Top Right Mini Counter Pill */}
-            <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-[10px] font-mono tracking-widest text-white/80">
+            <div className="absolute top-2 right-2 sm:top-6 sm:right-6 z-20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-[9px] sm:text-[10px] font-mono tracking-widest text-white/85">
               0{currentSlideIndex + 1} / 0{slidesToRender.length}
             </div>
           </>
@@ -475,7 +512,7 @@ export function HomePageClient({
               viewBox="0 0 1440 60"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
-              className="w-full h-6 sm:h-9 lg:h-12 block"
+              className="w-full h-2.5 sm:h-8 lg:h-12 block"
               preserveAspectRatio="none"
             >
               <path

@@ -58,6 +58,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingMobileImage, setUploadingMobileImage] = useState(false);
   const [activePreviewMode, setActivePreviewMode] = useState<'desktop' | 'mobile'>('desktop');
   const [previewAutoplay, setPreviewAutoplay] = useState(false);
 
@@ -95,6 +96,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                       ctaText: heroData.ctaText || DEFAULT_HERO_BANNER.ctaText,
                       ctaLink: heroData.ctaLink || DEFAULT_HERO_BANNER.ctaLink,
                       imageUrl: heroData.imageUrl || DEFAULT_HERO_BANNER.imageUrl,
+                      mobileImageUrl: heroData.mobileImageUrl || '',
                       overlayDarkness: heroData.overlayDarkness ?? 40,
                       textAlign: heroData.textAlign || 'center',
                       isActive: true,
@@ -285,6 +287,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
             title: list[0].title,
             subtitle: list[0].subtitle,
             imageUrl: list[0].imageUrl,
+            mobileImageUrl: list[0].mobileImageUrl ?? '',
             badge: list[0].badge,
             ctaText: list[0].ctaText,
             ctaLink: list[0].ctaLink,
@@ -296,20 +299,25 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
     setSelectedSlideIndex(targetIndex);
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const uploadSlideImageField = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    field: 'imageUrl' | 'mobileImageUrl',
+    setBusy: (busy: boolean) => void,
+    label: string,
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploadingImage(true);
+    setBusy(true);
     try {
       const reader = new FileReader();
       reader.onload = async () => {
         const base64 = reader.result as string;
         const res = await uploadProductImageToCloudinary(base64, 'hero-banner');
         if (res.success && res.url) {
-          handleSlideChange('imageUrl', res.url);
+          handleSlideChange(field, res.url);
           setToast({
-            text: `Slide #${selectedSlideIndex + 1} image uploaded to Cloudinary successfully!`,
+            text: `Slide #${selectedSlideIndex + 1} ${label} uploaded to Cloudinary successfully!`,
             type: 'success',
           });
         } else {
@@ -318,17 +326,23 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
             type: 'error',
           });
         }
-        setUploadingImage(false);
+        setBusy(false);
       };
       reader.readAsDataURL(file);
     } catch (err: any) {
-      setUploadingImage(false);
+      setBusy(false);
       setToast({
         text: err.message || 'Error processing image file',
         type: 'error',
       });
     }
   };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) =>
+    uploadSlideImageField(e, 'imageUrl', setUploadingImage, 'banner image');
+
+  const handleMobileFileUpload = (e: React.ChangeEvent<HTMLInputElement>) =>
+    uploadSlideImageField(e, 'mobileImageUrl', setUploadingMobileImage, 'mobile banner image');
 
   const handleSaveHero = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -346,6 +360,7 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
         title: slides[0]?.title ?? banner.title ?? '',
         subtitle: slides[0]?.subtitle ?? banner.subtitle ?? '',
         imageUrl: slides[0]?.imageUrl || banner.imageUrl,
+        mobileImageUrl: slides[0]?.mobileImageUrl ?? banner.mobileImageUrl ?? '',
         badge: slides[0]?.badge ?? banner.badge ?? '',
         ctaText: slides[0]?.ctaText ?? banner.ctaText ?? '',
         ctaLink: slides[0]?.ctaLink ?? banner.ctaLink ?? '',
@@ -839,134 +854,170 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
             </div>
 
             <div className="p-4 sm:p-6 bg-[#211B21]/5 flex justify-center">
-              <div
-                className={`w-full transition-all duration-300 rounded-xl overflow-hidden shadow-2xl relative bg-[#150A14] ${
-                  activePreviewMode === 'mobile' ? 'max-w-md' : 'max-w-full'
-                }`}
-              >
-                <div className="relative w-full min-h-[380px] sm:min-h-[440px] flex items-center justify-center overflow-hidden">
-                  <div className="absolute inset-0 z-0">
-                    <img
-                      src={previewSlide.imageUrl || DEFAULT_HERO_BANNER.imageUrl}
-                      alt={previewSlide.title}
-                      className="w-full h-full object-cover object-center filter brightness-[0.85] contrast-[1.08] transition-all duration-500"
-                    />
-                    <div
-                      className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300"
-                      style={{ opacity: (previewSlide.overlayDarkness ?? 40) / 100 }}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#150A14] via-transparent to-black/50 pointer-events-none" />
-                  </div>
+              {(() => {
+                const previewHasOverlay =
+                  (previewSlide.showContent !== false &&
+                    Boolean(
+                      (previewSlide.badge || '').trim() ||
+                        (previewSlide.title || '').trim() ||
+                        (previewSlide.subtitle || '').trim(),
+                    )) ||
+                  (previewSlide.showCta !== false && Boolean((previewSlide.ctaText || '').trim()));
+                const previewImgSrc =
+                  activePreviewMode === 'mobile' && (previewSlide.mobileImageUrl || '').trim()
+                    ? previewSlide.mobileImageUrl
+                    : previewSlide.imageUrl || DEFAULT_HERO_BANNER.imageUrl;
+                const previewOverlayOpacity =
+                  !previewHasOverlay &&
+                  (previewSlide.overlayDarkness === undefined || previewSlide.overlayDarkness === 40)
+                    ? 0
+                    : (previewSlide.overlayDarkness ?? 40) / 100;
 
+                return (
                   <div
-                    className={`relative z-10 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col ${
-                      previewSlide.textAlign === 'left'
-                        ? 'items-start text-left'
-                        : previewSlide.textAlign === 'right'
-                        ? 'items-end text-right'
-                        : 'items-center text-center'
+                    className={`w-full transition-all duration-300 rounded-xl overflow-hidden shadow-2xl relative bg-[#150A14] ${
+                      activePreviewMode === 'mobile' ? 'max-w-[390px]' : 'max-w-full'
                     }`}
                   >
-                    {previewSlide.showContent !== false && (
-                      <>
-                        {Boolean((previewSlide.badge || '').trim()) && (
-                          <span className="inline-block text-[9px] sm:text-[10px] uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/50 backdrop-blur-md px-3 py-1 rounded-full border border-gold/30 mb-3 drop-shadow-md">
-                            {previewSlide.badge}
-                          </span>
-                        )}
-
-                        {Boolean((previewSlide.title || '').trim()) && (
-                          <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
-                            {previewSlide.title}
-                          </h1>
-                        )}
-
-                        {Boolean((previewSlide.subtitle || '').trim()) && (
-                          <p
-                            className={`${
-                              Boolean((previewSlide.badge || '').trim()) ||
-                              Boolean((previewSlide.title || '').trim())
-                                ? 'mt-3 '
-                                : ''
-                            }text-xs sm:text-sm text-white/90 font-light max-w-lg leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]`}
-                          >
-                            {previewSlide.subtitle}
-                          </p>
-                        )}
-                      </>
-                    )}
-
-                    {previewSlide.showCta !== false && Boolean((previewSlide.ctaText || '').trim()) && (
-                      <div
-                        className={
-                          previewSlide.showContent !== false &&
-                          (Boolean((previewSlide.badge || '').trim()) ||
-                            Boolean((previewSlide.title || '').trim()) ||
-                            Boolean((previewSlide.subtitle || '').trim()))
-                            ? 'mt-6'
-                            : ''
-                        }
-                      >
-                        <span className="inline-flex items-center justify-center px-6 py-2.5 sm:px-8 sm:py-3 bg-[#5A3859] hover:bg-[#6D436C] text-white text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl">
-                          {previewSlide.ctaText}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {slides.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewSlideIndex((prev) => (prev === 0 ? slides.length - 1 : prev - 1))
-                        }
-                        className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 transition"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewSlideIndex((prev) => (prev + 1) % slides.length)
-                        }
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 transition"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-
-                      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10">
-                        {slides.map((_, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => setPreviewSlideIndex(i)}
-                            className={`transition-all rounded-full ${
-                              i === previewSlideIndex
-                                ? 'w-6 h-1.5 bg-gradient-to-r from-gold to-white'
-                                : 'w-1.5 h-1.5 bg-white/40'
-                            }`}
+                    <div
+                      className={`relative w-full ${
+                        previewHasOverlay ? 'min-h-[300px] sm:min-h-[420px]' : ''
+                      } flex items-center justify-center overflow-hidden`}
+                    >
+                      <div className={previewHasOverlay ? 'absolute inset-0 z-0' : 'relative w-full z-0'}>
+                        <img
+                          src={previewImgSrc}
+                          alt={previewSlide.title || 'Banner preview'}
+                          className={
+                            previewHasOverlay
+                              ? 'w-full h-full object-cover object-center filter brightness-[0.85] contrast-[1.08] transition-all duration-500'
+                              : 'w-full h-auto block object-center filter brightness-[0.95] contrast-[1.03] transition-all duration-500'
+                          }
+                        />
+                        {previewOverlayOpacity > 0 && (
+                          <div
+                            className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300"
+                            style={{ opacity: previewOverlayOpacity }}
                           />
-                        ))}
+                        )}
+                        {previewHasOverlay && (
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#150A14] via-transparent to-black/50 pointer-events-none" />
+                        )}
                       </div>
-                    </>
-                  )}
 
-                  {banner.showArc !== false && (
-                    <div className="absolute -bottom-[1px] left-0 right-0 w-full overflow-hidden leading-none z-20 pointer-events-none">
-                      <svg
-                        viewBox="0 0 1440 60"
-                        fill="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="w-full h-4 sm:h-7 block"
-                        preserveAspectRatio="none"
-                      >
-                        <path d="M0,0 Q720,55 1440,0 L1440,60 L0,60 Z" fill="#FAF7F5" />
-                      </svg>
+                      {previewHasOverlay && (
+                        <div
+                          className={`relative z-10 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col ${
+                            previewSlide.textAlign === 'left'
+                              ? 'items-start text-left'
+                              : previewSlide.textAlign === 'right'
+                              ? 'items-end text-right'
+                              : 'items-center text-center'
+                          }`}
+                        >
+                          {previewSlide.showContent !== false && (
+                            <>
+                              {Boolean((previewSlide.badge || '').trim()) && (
+                                <span className="inline-block text-[9px] sm:text-[10px] uppercase tracking-[0.25em] font-bold text-gold/90 bg-black/50 backdrop-blur-md px-3 py-1 rounded-full border border-gold/30 mb-3 drop-shadow-md">
+                                  {previewSlide.badge}
+                                </span>
+                              )}
+
+                              {Boolean((previewSlide.title || '').trim()) && (
+                                <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.14] text-white uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
+                                  {previewSlide.title}
+                                </h1>
+                              )}
+
+                              {Boolean((previewSlide.subtitle || '').trim()) && (
+                                <p
+                                  className={`${
+                                    Boolean((previewSlide.badge || '').trim()) ||
+                                    Boolean((previewSlide.title || '').trim())
+                                      ? 'mt-3 '
+                                      : ''
+                                  }text-xs sm:text-sm text-white/90 font-light max-w-lg leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]`}
+                                >
+                                  {previewSlide.subtitle}
+                                </p>
+                              )}
+                            </>
+                          )}
+
+                          {previewSlide.showCta !== false && Boolean((previewSlide.ctaText || '').trim()) && (
+                            <div
+                              className={
+                                previewSlide.showContent !== false &&
+                                (Boolean((previewSlide.badge || '').trim()) ||
+                                  Boolean((previewSlide.title || '').trim()) ||
+                                  Boolean((previewSlide.subtitle || '').trim()))
+                                  ? 'mt-6'
+                                  : ''
+                              }
+                            >
+                              <span className="inline-flex items-center justify-center px-6 py-2.5 sm:px-8 sm:py-3 bg-[#5A3859] hover:bg-[#6D436C] text-white text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] rounded-sm transition-all duration-300 shadow-2xl">
+                                {previewSlide.ctaText}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {slides.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewSlideIndex((prev) => (prev === 0 ? slides.length - 1 : prev - 1))
+                            }
+                            className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 transition"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewSlideIndex((prev) => (prev + 1) % slides.length)
+                            }
+                            className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 transition"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+
+                          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10">
+                            {slides.map((_, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                onClick={() => setPreviewSlideIndex(i)}
+                                className={`transition-all rounded-full ${
+                                  i === previewSlideIndex
+                                    ? 'w-5 h-1.5 bg-gradient-to-r from-gold to-white'
+                                    : 'w-1.5 h-1.5 bg-white/40'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      {banner.showArc !== false && (
+                        <div className="absolute -bottom-[1px] left-0 right-0 w-full overflow-hidden leading-none z-20 pointer-events-none">
+                          <svg
+                            viewBox="0 0 1440 60"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                            className="w-full h-3 sm:h-7 block"
+                            preserveAspectRatio="none"
+                          >
+                            <path d="M0,0 Q720,55 1440,0 L1440,60 L0,60 Z" fill="#FAF7F5" />
+                          </svg>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -1257,6 +1308,76 @@ export function AdminBannerEditor({ setToast }: AdminBannerEditorProps) {
                       placeholder="https://res.cloudinary.com/..."
                       className="w-full px-3 py-2 bg-white border border-border focus:border-plum rounded-lg text-xs font-mono text-charcoal placeholder-charcoal-subtle focus:outline-none focus:ring-1 focus:ring-plum"
                     />
+                  </div>
+
+                  {/* Optional Separate Mobile Banner Image */}
+                  <div className="pt-4 border-t border-border/70 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-charcoal">
+                          Mobile Banner Image{' '}
+                          <span className="text-[10px] font-normal normal-case tracking-normal text-charcoal-muted">
+                            (Optional)
+                          </span>
+                        </label>
+                        <p className="text-[10px] text-charcoal-muted mt-0.5">
+                          Your main banner auto-fits on mobile by default. Upload a separate file only if you want dedicated mobile artwork (e.g. 4:5 or square).
+                        </p>
+                      </div>
+                      {(currentSlide.mobileImageUrl || '').trim() && (
+                        <button
+                          type="button"
+                          onClick={() => handleSlideChange('mobileImageUrl', '')}
+                          className="text-[11px] font-semibold text-red-600 hover:underline shrink-0 ml-2"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleMobileFileUpload}
+                        disabled={uploadingMobileImage}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed z-10"
+                      />
+                      <div className="w-full py-2.5 px-3 rounded-xl border border-dashed border-border hover:border-plum/40 bg-[#FAF7F5] text-center transition-colors flex items-center justify-center gap-2">
+                        {uploadingMobileImage ? (
+                          <div className="flex items-center gap-2 text-plum text-xs font-bold">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Uploading Mobile Banner...</span>
+                          </div>
+                        ) : (
+                          <>
+                            <UploadCloud className="w-4 h-4 text-plum" />
+                            <span className="text-xs font-semibold text-charcoal">
+                              {(currentSlide.mobileImageUrl || '').trim()
+                                ? 'Replace Mobile Banner Image'
+                                : 'Upload Optional Mobile Banner'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {(currentSlide.mobileImageUrl || '').trim() && (
+                      <div className="flex items-center gap-3 p-2 bg-[#FAF7F5] rounded-lg border border-border">
+                        <img
+                          src={currentSlide.mobileImageUrl}
+                          alt="Mobile slide preview"
+                          className="w-12 h-14 object-cover rounded border border-border shrink-0"
+                        />
+                        <input
+                          type="url"
+                          value={currentSlide.mobileImageUrl || ''}
+                          onChange={(e) => handleSlideChange('mobileImageUrl', e.target.value)}
+                          placeholder="https://res.cloudinary.com/..."
+                          className="w-full px-2.5 py-1.5 bg-white border border-border rounded text-[11px] font-mono text-charcoal focus:outline-none focus:border-plum"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 

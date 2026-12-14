@@ -46,6 +46,11 @@ export class BannerSlideDto {
   @IsString()
   imageUrl?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  mobileImageUrl?: string;
+
   @ApiPropertyOptional({ example: 40 })
   @IsOptional()
   @IsNumber()
@@ -107,6 +112,11 @@ export class UpdateBannerDto {
   @IsOptional()
   @IsString()
   imageUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  mobileImageUrl?: string;
 
   @ApiPropertyOptional({ example: 40 })
   @IsOptional()

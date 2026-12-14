@@ -32,6 +32,9 @@ export class BannerSlide {
   })
   imageUrl: string;
 
+  @Prop({ default: '' })
+  mobileImageUrl?: string;
+
   @Prop({ default: 40 })
   overlayDarkness: number;
 
@@ -78,6 +81,9 @@ export class Banner {
       'https://res.cloudinary.com/dqddawu42/image/upload/v1789820352/sensein/hero/sensein-perfume-bottle.jpg',
   })
   imageUrl: string;
+
+  @Prop({ default: '' })
+  mobileImageUrl?: string;
 
   @Prop({ default: 40 })
   overlayDarkness: number;
