@@ -196,11 +196,11 @@ export function OrderInvoiceModal({ order, onClose }: OrderInvoiceModalProps) {
 
   return (
     <>
-      {/* Scoped @page size matching the chosen print format */}
+      {/* Scoped @page size matching the chosen print format (length dimensions omit 'portrait' keyword per CSS spec) */}
       <style>{`
         @media print {
           @page {
-            size: ${format === 'label' ? '4in 6in portrait' : 'A4 portrait'};
+            size: ${format === 'label' ? '4in 6in' : 'A4 portrait'};
             margin: ${format === 'label' ? '3mm' : '8mm'};
           }
         }
@@ -298,8 +298,8 @@ export function OrderInvoiceModal({ order, onClose }: OrderInvoiceModalProps) {
               id="ecommerce-invoice-print-area"
               className={`bg-white text-black mx-auto ${
                 format === 'label'
-                  ? 'w-[384px] max-w-full border-2 border-black p-3.5 print:w-full'
-                  : 'max-w-[794px] border-2 border-black p-5 sm:p-6 shadow-sm print:shadow-none print:max-w-none print:w-full'
+                  ? 'w-[384px] max-w-full border-2 border-black p-3.5 print:w-[3.72in] print:max-w-[3.72in] print:mx-auto print:break-inside-avoid'
+                  : 'max-w-[794px] border-2 border-black p-5 sm:p-6 shadow-sm print:shadow-none print:max-w-[794px] print:w-full print:mx-auto'
               }`}
             >
               {format === 'a4' ? (
